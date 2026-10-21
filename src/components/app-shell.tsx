@@ -21,7 +21,7 @@ const adminNav: NavItem[] = [
   { label: "Plans", href: "/admin/plans", icon: WalletCards },
   { label: "Subscriptions", href: "/admin/subscriptions", icon: CircleDollarSign },
   { label: "App Versions", href: "/admin/app-versions", icon: Smartphone },
-  { label: "R2 Storage", href: "/admin/storage", icon: HardDrive },
+  { label: "App Installers", href: "/admin/storage", icon: HardDrive },
   { label: "Settings", href: "/admin/settings", icon: Settings },
 ];
 

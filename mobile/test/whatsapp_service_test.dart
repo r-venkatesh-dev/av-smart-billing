@@ -36,14 +36,17 @@ void main() {
     expect(url.path, '/919876543210');
   });
 
-  test('rejects a missing or invalid customer mobile number', () {
-    expect(
-      () => service.customerChatUrl(invoice(phone: '')),
-      throwsFormatException,
-    );
-    expect(
-      () => service.customerChatUrl(invoice(phone: '1234')),
-      throwsFormatException,
-    );
+  test('generates general WhatsApp share URL when customer phone is missing or invalid', () {
+    final emptyUrl = service.customerChatUrl(invoice(phone: ''));
+    expect(emptyUrl.scheme, 'https');
+    expect(emptyUrl.host, 'api.whatsapp.com');
+    expect(emptyUrl.path, '/send');
+    expect(emptyUrl.queryParameters['text'], contains('Hello Anand'));
+    expect(emptyUrl.queryParameters['text'], contains('INV-101'));
+
+    final shortUrl = service.customerChatUrl(invoice(phone: '1234'));
+    expect(shortUrl.host, 'api.whatsapp.com');
+    expect(shortUrl.path, '/send');
+    expect(shortUrl.queryParameters['text'], contains('Hello Anand'));
   });
 }

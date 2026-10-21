@@ -55,6 +55,19 @@ class AppController extends ChangeNotifier {
     required this.locked,
   });
 
+  @visibleForTesting
+  AppController.forTesting({
+    required this.database,
+    required this.licenses,
+    required this.security,
+    required this.lowStockNotifications,
+    required this.billingModes,
+    required this.onlineBilling,
+    required this.billingMode,
+    required this.session,
+    this.locked = false,
+  });
+
   final AppDatabase database;
   final LicenseService licenses;
   final SecurityService security;
@@ -130,19 +143,27 @@ class AppController extends ChangeNotifier {
     _licenseExpiryTimer?.cancel();
     final current = session;
     if (current == null) return;
-    final remaining = current.validUntil.difference(DateTime.now());
+    final now = DateTime.now();
+    final effectiveExpiry = current.expiresAt.isBefore(current.validUntil)
+        ? current.expiresAt
+        : current.validUntil;
+    final remaining = effectiveExpiry.difference(now);
     if (remaining <= Duration.zero) {
-      unawaited(_expireLicenseSession());
+      unawaited(_expireLicenseSession(force: true));
       return;
     }
-    _licenseExpiryTimer = Timer(remaining, _expireLicenseSession);
+    _licenseExpiryTimer = Timer(
+      remaining,
+      () => _expireLicenseSession(force: true),
+    );
   }
 
-  Future<void> _expireLicenseSession() async {
-    if (session?.isActive == true) {
+  Future<void> _expireLicenseSession({bool force = false}) async {
+    if (!force && session?.isActive == true) {
       _scheduleLicenseExpiry();
       return;
     }
+    _licenseExpiryTimer?.cancel();
     await licenses.clearSession();
     await billingModes.save(BillingMode.offline);
     session = null;
@@ -153,7 +174,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> checkLicenseExpiry() async {
-    if (session?.isActive != true) await _expireLicenseSession();
+    if (session?.isActive != true) await _expireLicenseSession(force: true);
   }
 
   Future<void> ensureOnlineReady() async {
@@ -308,6 +329,12 @@ class AppController extends ChangeNotifier {
     required String paymentMethod,
     double overallDiscountPercent = 0,
   }) async {
+    if (session == null || !session!.isActive) {
+      await _expireLicenseSession(force: true);
+      throw Exception(
+        'License has expired. Please activate a valid license to continue billing.',
+      );
+    }
     if (!isOnline) {
       return database.createInvoice(
         customer: customer,
@@ -384,15 +411,40 @@ class AppController extends ChangeNotifier {
   Future<void> validateLicense() async {
     final current = session;
     if (current == null) throw Exception('No activation is stored.');
-    session = await licenses.validate(current);
-    _scheduleLicenseExpiry();
-    if (billingMode == BillingMode.online &&
-        session?.allowOnlineBilling != true) {
-      billingMode = BillingMode.offline;
-      onlineStatus = null;
-      await billingModes.save(BillingMode.offline);
+    try {
+      final updated = await licenses.validate(current);
+      if (!updated.isActive) {
+        await _expireLicenseSession(force: true);
+        throw const LicenseRevokedException(
+          'License has expired. Please renew or activate a new license key.',
+        );
+      }
+      session = updated;
+      _scheduleLicenseExpiry();
+      if (billingMode == BillingMode.online &&
+          session?.allowOnlineBilling != true) {
+        billingMode = BillingMode.offline;
+        onlineStatus = null;
+        await billingModes.save(BillingMode.offline);
+      }
+      notifyListeners();
+    } catch (error) {
+      if (_isLicenseInvalidationError(error)) {
+        await _expireLicenseSession(force: true);
+      }
+      rethrow;
     }
-    notifyListeners();
+  }
+
+  bool _isLicenseInvalidationError(Object error) {
+    if (error is LicenseRevokedException) return true;
+    final message = error.toString().toLowerCase();
+    return message.contains('device validation failed') ||
+        message.contains('no longer active') ||
+        message.contains('activation details are invalid') ||
+        message.contains('license validation failed') ||
+        message.contains('license grant has expired') ||
+        message.contains('expired');
   }
 
   Future<void> changeActivationKey() async {

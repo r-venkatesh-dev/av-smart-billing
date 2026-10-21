@@ -328,4 +328,82 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'loose item quantity dialog allows entering decimal weight and presets',
+    (tester) async {
+      final product = Product(
+        id: 'p-maida',
+        name: 'Maida (Loose)',
+        sku: 'MAIDA-L',
+        barcode: '',
+        unit: 'kg',
+        priceInPaise: 4000,
+        taxRateBasisPoints: 0,
+        discountPercent: 0,
+        stockQuantity: 10,
+        active: true,
+      );
+      final line = CartLine(product: product, quantity: 1);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: FilledButton(
+                onPressed: () => showModalBottomSheet<String>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => CheckoutSheet(
+                    cart: [line],
+                    customers: const [],
+                    onSave: (_, _, _, _, _, _) async => 'inv-loose-1',
+                    onCancel: () {},
+                  ),
+                ),
+                child: const Text('Checkout'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Checkout'));
+      await tester.pumpAndSettle();
+
+      // Tap on the quantity badge to open LineQuantityDialog
+      await tester.tap(find.text('1'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Maida (Loose) quantity'), findsOneWidget);
+      expect(find.text('Available: 10 kg'), findsOneWidget);
+      expect(find.text('250g'), findsOneWidget);
+      expect(find.text('500g'), findsOneWidget);
+      expect(find.text('1 kg'), findsOneWidget);
+      expect(find.text('3 kg'), findsOneWidget);
+      expect(find.text('5 kg'), findsOneWidget);
+
+      // Tap 3 kg preset
+      await tester.tap(find.text('3 kg'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+
+      expect(line.quantity, 3.0);
+
+      // Now tap the quantity badge again and enter a decimal loose quantity (e.g. 0.5 kg)
+      await tester.tap(find.text('3'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Quantity / Weight'),
+        '0.5',
+      );
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+
+      expect(line.quantity, 0.5);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

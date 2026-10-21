@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Copy,
@@ -123,6 +124,7 @@ export function SubscriptionCheckout({
   const [details, setDetails] = useState<Details>(emptyDetails);
   const [selectedPlanId, setSelectedPlanId] = useState(initialPlanId ?? "");
   const [isFirstTimeCustomer, setIsFirstTimeCustomer] = useState<boolean | null>(null);
+  const [hasUsedFreeTrial, setHasUsedFreeTrial] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [licenseKey, setLicenseKey] = useState("");
@@ -131,6 +133,11 @@ export function SubscriptionCheckout({
   const [copied, setCopied] = useState(false);
   const [finishConfirmOpen, setFinishConfirmOpen] = useState(false);
   const [chosenOfferId, setChosenOfferId] = useState<string | null>(null);
+
+  const isFreeTrialPlan = (plan: { priceInPaise: number; name: string }) =>
+    plan.priceInPaise === 0 ||
+    plan.name.toLowerCase().includes("trial") ||
+    plan.name.toLowerCase().includes("free");
 
   const selectedPlan = useMemo(
     () => plans.find((plan) => plan.id === selectedPlanId),
@@ -181,10 +188,24 @@ export function SubscriptionCheckout({
         body: JSON.stringify({ phone: details.phone }),
       });
       const data = await res.json().catch(() => null);
-      if (res.ok && data && typeof data.isFirstTimeCustomer === "boolean") {
-        setIsFirstTimeCustomer(data.isFirstTimeCustomer);
+      if (res.ok && data) {
+        if (typeof data.isFirstTimeCustomer === "boolean") {
+          setIsFirstTimeCustomer(data.isFirstTimeCustomer);
+        } else {
+          setIsFirstTimeCustomer(null);
+        }
+        if (typeof data.hasUsedFreeTrial === "boolean") {
+          setHasUsedFreeTrial(data.hasUsedFreeTrial);
+          // If selected plan was a free trial and user already used it, clear selection
+          if (data.hasUsedFreeTrial && selectedPlan && isFreeTrialPlan(selectedPlan)) {
+            setSelectedPlanId("");
+          }
+        } else {
+          setHasUsedFreeTrial(null);
+        }
       } else {
         setIsFirstTimeCustomer(null);
+        setHasUsedFreeTrial(null);
       }
       setStep("PLAN");
     } catch (err) {
@@ -239,6 +260,10 @@ export function SubscriptionCheckout({
 
   async function pay() {
     if (!selectedPlan?.purchasable) return;
+    if (isFreeTrialPlan(selectedPlan) && hasUsedFreeTrial) {
+      setMessage("You have already used your Free Trail Plan, Please choose other plan");
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
@@ -600,8 +625,19 @@ export function SubscriptionCheckout({
               </div>
             ) : null}
 
+            {hasUsedFreeTrial ? (
+              <div className="mb-4 flex items-center gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <AlertCircle size={17} className="shrink-0 text-amber-600" />
+                <div>
+                  <strong className="font-semibold">Free Trial already used:</strong> Mobile number <strong>{details.phone}</strong> has already used the Free Trail Plan. Please choose one of our other plans.
+                </div>
+              </div>
+            ) : null}
+
             <div className="grid gap-4 sm:grid-cols-2">
               {plans.map((plan) => {
+                const isFreeTrial = isFreeTrialPlan(plan);
+                const isTrialAlreadyUsed = isFreeTrial && hasUsedFreeTrial === true;
                 const planDiscount = calculatePlanDiscount(
                   plan.priceInPaise,
                   plan.newUserDiscountType,
@@ -616,12 +652,28 @@ export function SubscriptionCheckout({
                   <button
                     type="button"
                     key={plan.id}
-                    onClick={() => plan.purchasable && setSelectedPlanId(plan.id)}
-                    disabled={!plan.purchasable}
+                    onClick={() => {
+                      if (isTrialAlreadyUsed) {
+                        setMessage("You have already used your Free Trail Plan, Please choose other plan");
+                        return;
+                      }
+                      if (plan.purchasable) {
+                        setSelectedPlanId(plan.id);
+                      }
+                    }}
+                    disabled={!plan.purchasable || isTrialAlreadyUsed}
                     className={`relative border p-4 text-left transition disabled:cursor-not-allowed disabled:bg-[#f4f5f4] disabled:opacity-75 ${selectedPlanId === plan.id ? "border-[#057c73] bg-[#e6f2f0] ring-1 ring-[#057c73]" : "border-[#dfe3e1] hover:border-[#8a908d]"}`}
                   >
                     <span className="block text-xl font-bold">{plan.name}</span>
-                    {!plan.purchasable ? <span className="mt-1 inline-block bg-[#e6f2f0] px-2 py-1 text-[9px] font-bold uppercase tracking-[.1em] text-[#057c73]">Coming soon</span> : null}
+                    {isTrialAlreadyUsed ? (
+                      <span className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                        Already Used
+                      </span>
+                    ) : !plan.purchasable ? (
+                      <span className="mt-1 inline-block bg-[#e6f2f0] px-2 py-1 text-[9px] font-bold uppercase tracking-[.1em] text-[#057c73]">
+                        Coming soon
+                      </span>
+                    ) : null}
                     <span className="mt-1 block text-xs leading-5 text-[#6d716f]">
                       {plan.description}
                     </span>

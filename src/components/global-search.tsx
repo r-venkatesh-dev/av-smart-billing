@@ -99,7 +99,7 @@ export function GlobalSearch({ mode }: { mode: "admin" | "billing" }) {
     </div>
     {open ? <div id="global-search-results" className="absolute left-0 top-[calc(100%+10px)] z-50 w-[min(88vw,430px)] border border-[#dfe3e1] bg-white p-2 shadow-[0_18px_50px_rgba(23,27,54,.16)]">
       {!hasQuery ? <div className="px-3 py-5 text-center"><Search size={22} className="mx-auto text-[#a3aaa7]" /><p className="mt-2 text-xs font-semibold text-[#26272a]">Search this workspace</p><p className="mt-1 text-[11px] text-[#7b817e]">Type at least 2 characters to find pages and records.</p></div> : null}
-      {hasQuery && loading && results.length === 0 ? <p className="px-3 py-6 text-center text-xs text-[#7b817e]">Searching Supabase…</p> : null}
+      {hasQuery && loading && results.length === 0 ? <p className="px-3 py-6 text-center text-xs text-[#7b817e]">Searching records…</p> : null}
       {hasQuery && !loading && !error && results.length === 0 ? <p className="px-3 py-6 text-center text-xs text-[#7b817e]">No matching pages or records found.</p> : null}
       {error ? <p className="px-3 py-5 text-center text-xs text-rose-700">{error}</p> : null}
       {results.length > 0 ? <ul className="max-h-[360px] overflow-y-auto py-1">

@@ -60,16 +60,16 @@ export default async function AdminDashboardPage() {
     month: "long",
   }).format(new Date());
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       <div>
-        <p className="mb-1.5 text-xs font-bold uppercase tracking-[.16em] text-[#7b71e8]">
+        <p className="mb-1 text-[11px] font-bold uppercase tracking-[.16em] text-[#057c73]">
           {today}
         </p>
-        <h1 className="text-3xl font-normal tracking-[-.035em] sm:text-[36px]">
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
           Welcome, {profile?.fullName ?? "Administrator"}
         </h1>
-        <p className="mt-1.5 text-sm text-[#667085]">
-          Live activity across your Supabase license data.
+        <p className="mt-1 text-xs text-[#667085]">
+          Real-time overview of licenses, active devices and customer activity.
         </p>
       </div>
       <section
@@ -167,12 +167,12 @@ export default async function AdminDashboardPage() {
           <div>
             <h2 className="font-bold">Recent licenses</h2>
             <p className="mt-0.5 text-xs text-[#98a2b3]">
-              Latest records from Supabase
+              Recently issued customer licenses
             </p>
           </div>
           <Link
             href="/admin/licenses"
-            className="text-xs font-bold text-[#5b4df5]"
+            className="text-xs font-bold text-[#057c73]"
           >
             View all
           </Link>
@@ -229,7 +229,7 @@ export default async function AdminDashboardPage() {
           </div>
         ) : (
           <p className="p-10 text-center text-sm text-[#667085]">
-            No licenses are stored in Supabase.
+            No licenses found.
           </p>
         )}
       </section>

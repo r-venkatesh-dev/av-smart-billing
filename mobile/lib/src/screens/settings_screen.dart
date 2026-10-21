@@ -51,12 +51,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _validate() async {
     setState(() => busy = true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       await widget.controller.validateLicense();
       if (mounted) showMessage(context, 'License validated successfully.');
     } catch (error) {
-      if (mounted) {
-        showMessage(context, errorMessage(error), error: true);
+      if (messenger != null) {
+        showMessengerMessage(messenger, errorMessage(error), error: true);
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -871,15 +872,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: () async {
+                final messenger = ScaffoldMessenger.maybeOf(context);
                 Navigator.pop(sheetContext);
                 try {
                   await widget.controller.validateLicense();
-                  if (mounted) {
-                    showMessage(context, 'License synchronized successfully!');
+                  if (messenger != null) {
+                    showMessengerMessage(
+                      messenger,
+                      'License synchronized successfully!',
+                    );
                   }
                 } catch (e) {
-                  if (mounted) {
-                    showMessage(context, errorMessage(e), error: true);
+                  if (messenger != null) {
+                    showMessengerMessage(messenger, errorMessage(e), error: true);
                   }
                 }
               },

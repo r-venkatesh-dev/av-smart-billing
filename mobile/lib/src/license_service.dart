@@ -8,6 +8,16 @@ import 'package:uuid/uuid.dart';
 
 import 'models.dart';
 
+class LicenseRevokedException implements Exception {
+  const LicenseRevokedException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => message;
+}
+
 class LicenseService {
   LicenseService({http.Client? client}) : _client = client ?? http.Client();
 
@@ -28,8 +38,13 @@ class LicenseService {
         jsonDecode(value) as Map<String, dynamic>,
       );
       await _verify(session);
-      return session.isActive ? session : null;
+      if (!session.isActive) {
+        await clearSession();
+        return null;
+      }
+      return session;
     } catch (_) {
+      await clearSession();
       return null;
     }
   }
@@ -107,10 +122,12 @@ class LicenseService {
     if (response.statusCode < 200 ||
         response.statusCode >= 300 ||
         payload['ok'] != true) {
-      throw Exception(
-        payload['message'] ??
-            'The activation server could not complete this request.',
-      );
+      final message = (payload['message'] as String?) ??
+          'The activation server could not complete this request.';
+      if (response.statusCode >= 400 && response.statusCode < 500) {
+        throw LicenseRevokedException(message, statusCode: response.statusCode);
+      }
+      throw Exception(message);
     }
     return payload;
   }

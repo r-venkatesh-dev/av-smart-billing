@@ -26,8 +26,36 @@ void main() {
       ...storedSession(),
       'allowReportsExports': false,
     });
-
     expect(session.allowReportsExports, isFalse);
     expect(session.toJson()['allowReportsExports'], isFalse);
+  });
+
+  test('license session is active when both expiresAt and validUntil are future', () {
+    final session = LicenseSession.fromJson(storedSession());
+
+    expect(session.isActive, isTrue);
+    expect(session.isExpired, isFalse);
+  });
+
+  test('license session is expired when expiresAt is in the past even if validUntil is future', () {
+    final session = LicenseSession.fromJson({
+      ...storedSession(),
+      'expiresAt': '2020-01-01T00:00:00.000Z',
+      'validUntil': '2099-01-01T00:00:00.000Z',
+    });
+
+    expect(session.isActive, isFalse);
+    expect(session.isExpired, isTrue);
+  });
+
+  test('license session is expired when validUntil is in the past even if expiresAt is future', () {
+    final session = LicenseSession.fromJson({
+      ...storedSession(),
+      'expiresAt': '2099-01-01T00:00:00.000Z',
+      'validUntil': '2020-01-01T00:00:00.000Z',
+    });
+
+    expect(session.isActive, isFalse);
+    expect(session.isExpired, isTrue);
   });
 }

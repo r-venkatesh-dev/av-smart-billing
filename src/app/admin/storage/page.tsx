@@ -3,7 +3,7 @@ import { checkR2Status } from "@/app/admin/storage-actions";
 import { R2StorageManager } from "@/components/r2-storage-manager";
 import { requireAdminRole } from "@/lib/auth/authorization";
 
-export const metadata = { title: "Cloudflare R2 Storage" };
+export const metadata = { title: "App Installers & Packages" };
 
 export default async function StoragePage() {
   await requireAdminRole(["OWNER", "ADMIN"]);

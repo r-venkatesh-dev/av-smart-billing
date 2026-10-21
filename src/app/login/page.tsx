@@ -20,7 +20,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       {reason === "session-required" ? <p className="mb-5 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-800">Your session is missing or expired. Sign in to continue.</p> : null}
       {reason === "not-authorized" ? <p className="mb-5 rounded-xl bg-rose-50 px-3 py-2.5 text-sm text-rose-700">Your account does not have an active control-center profile.</p> : null}
       <LoginForm redirectTo={typeof redirectTo === "string" ? redirectTo : undefined} />
-      <div className="mt-7 flex items-start gap-2 rounded-xl bg-[#f7f8fa] p-3 text-xs leading-5 text-[#667085]"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#11966f]" />Credentials are verified by Supabase Auth. Access also requires an active control-center profile.</div>
+      <div className="mt-7 flex items-start gap-2 rounded-xl bg-[#f7f8fa] p-3 text-xs leading-5 text-[#667085]"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#11966f]" />Enterprise-grade encryption and secure access controls. Access requires an authorized administrative account.</div>
     </div></section>
   </main>;
 }

@@ -646,6 +646,213 @@ class _LineDiscountDialogState extends State<LineDiscountDialog> {
   );
 }
 
+class LineQuantityDialog extends StatefulWidget {
+  const LineQuantityDialog({
+    super.key,
+    required this.product,
+    required this.initialQuantity,
+  });
+
+  final Product product;
+  final double initialQuantity;
+
+  @override
+  State<LineQuantityDialog> createState() => _LineQuantityDialogState();
+}
+
+class _LineQuantityDialogState extends State<LineQuantityDialog> {
+  late final TextEditingController controller;
+  String? errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    controller = TextEditingController(
+      text: formatQuantity(widget.initialQuantity),
+    );
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  void _apply() {
+    final text = controller.text.trim();
+    final parsed = double.tryParse(text);
+    if (parsed == null || parsed <= 0) {
+      setState(() => errorText = 'Enter a valid quantity greater than 0');
+      return;
+    }
+    if (parsed > widget.product.stockQuantity) {
+      setState(
+        () => errorText =
+            'Only ${formatQuantity(widget.product.stockQuantity)} ${readableUnit(widget.product.unit, quantity: widget.product.stockQuantity)} available',
+      );
+      return;
+    }
+    Navigator.pop(context, parsed);
+  }
+
+  void _setPreset(double value) {
+    if (value > widget.product.stockQuantity) {
+      setState(() {
+        controller.text = formatQuantity(widget.product.stockQuantity);
+        errorText = null;
+      });
+      return;
+    }
+    setState(() {
+      controller.text = formatQuantity(value);
+      errorText = null;
+    });
+  }
+
+  List<({String label, double value})> _getPresets() {
+    final unit = widget.product.unit.toLowerCase();
+    final isWeight =
+        unit.contains('kg') || unit.contains('g') || unit.contains('gm');
+    final isVolume =
+        unit.contains('l') || unit.contains('ltr') || unit.contains('ml');
+
+    if (isWeight) {
+      return const [
+        (label: '250g', value: 0.25),
+        (label: '500g', value: 0.5),
+        (label: '1 kg', value: 1.0),
+        (label: '2 kg', value: 2.0),
+        (label: '3 kg', value: 3.0),
+        (label: '5 kg', value: 5.0),
+      ];
+    } else if (isVolume) {
+      return const [
+        (label: '250ml', value: 0.25),
+        (label: '500ml', value: 0.5),
+        (label: '1 L', value: 1.0),
+        (label: '2 L', value: 2.0),
+        (label: '5 L', value: 5.0),
+      ];
+    }
+    return const [
+      (label: '1', value: 1.0),
+      (label: '2', value: 2.0),
+      (label: '3', value: 3.0),
+      (label: '5', value: 5.0),
+      (label: '10', value: 10.0),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final presets = _getPresets();
+    final unitName = readableUnit(widget.product.unit, quantity: 2);
+
+    return AppDialog(
+      icon: Icons.scale_outlined,
+      title: Text('${widget.product.name} quantity'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest
+                  .withOpacity(0.5),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.inventory_2_outlined,
+                  size: 15,
+                  color: Colors.grey.shade700,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Available: ${formatQuantity(widget.product.stockQuantity)} $unitName',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey.shade800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Quantity / Weight',
+              suffixText: unitName,
+              errorText: errorText,
+              hintText: 'e.g. 1, 3, 0.5',
+            ),
+            onChanged: (_) {
+              if (errorText != null) setState(() => errorText = null);
+            },
+            onSubmitted: (_) => _apply(),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Quick select:',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Colors.grey.shade600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: presets.map((preset) {
+              final currentVal = double.tryParse(controller.text);
+              final isSelected = currentVal == preset.value;
+              final isEnabled = preset.value <= widget.product.stockQuantity;
+              return ActionChip(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                label: Text(
+                  preset.label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight:
+                        isSelected ? FontWeight.bold : FontWeight.normal,
+                    color: !isEnabled ? Colors.grey : null,
+                  ),
+                ),
+                backgroundColor: isSelected
+                    ? Theme.of(context).colorScheme.primaryContainer
+                    : null,
+                onPressed: isEnabled ? () => _setPreset(preset.value) : null,
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _apply,
+          child: const Text('Apply'),
+        ),
+      ],
+    );
+  }
+}
+
 class CheckoutSheet extends StatefulWidget {
   const CheckoutSheet({
     super.key,
@@ -723,6 +930,23 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
     );
     if (value != null && mounted) {
       setState(() => line.discountPercent = value);
+    }
+  }
+
+  Future<void> _editLineQuantity(CartLine line, int index) async {
+    final value = await showDialog<double>(
+      context: context,
+      builder: (context) => LineQuantityDialog(
+        product: line.product,
+        initialQuantity: line.quantity,
+      ),
+    );
+    if (value != null && mounted) {
+      if (value <= 0) {
+        setState(() => widget.cart.removeAt(index));
+      } else {
+        setState(() => line.quantity = value);
+      }
     }
   }
 
@@ -1047,18 +1271,71 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                                                           : null,
                                                     ),
                                                   ),
-                                                  Padding(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 4,
+                                                  InkWell(
+                                                    onTap: saving
+                                                        ? null
+                                                        : () =>
+                                                            _editLineQuantity(
+                                                              line,
+                                                              index,
+                                                            ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          6,
                                                         ),
-                                                    child: Text(
-                                                      formatQuantity(
-                                                        line.quantity,
+                                                    child: Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 6,
+                                                            vertical: 3,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color: Theme.of(context)
+                                                            .colorScheme
+                                                            .surfaceContainerHighest
+                                                            .withOpacity(0.6),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              6,
+                                                            ),
+                                                        border: Border.all(
+                                                          color: Theme.of(
+                                                                context,
+                                                              )
+                                                              .colorScheme
+                                                              .outlineVariant
+                                                              .withOpacity(0.6),
+                                                        ),
                                                       ),
-                                                      style: const TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.bold,
+                                                      child: Row(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        children: [
+                                                          Text(
+                                                            formatQuantity(
+                                                              line.quantity,
+                                                            ),
+                                                            style:
+                                                                const TextStyle(
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .bold,
+                                                                  fontSize: 13,
+                                                                ),
+                                                          ),
+                                                          const SizedBox(
+                                                            width: 2,
+                                                          ),
+                                                          Icon(
+                                                            Icons.edit_outlined,
+                                                            size: 11,
+                                                            color: Theme.of(
+                                                                  context,
+                                                                )
+                                                                .colorScheme
+                                                                .primary,
+                                                          ),
+                                                        ],
                                                       ),
                                                     ),
                                                   ),

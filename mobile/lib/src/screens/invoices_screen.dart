@@ -1037,28 +1037,26 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                   ),
                   const SizedBox(width: 8),
                 ],
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () async {
-                      try {
-                        await const WhatsAppService().openCustomerChat(detail);
-                      } catch (error) {
-                        if (context.mounted) {
-                          showMessage(
-                            context,
-                            errorMessage(error),
-                            error: true,
-                          );
-                        }
-                      }
-                    },
-                    icon: const Icon(Icons.chat_outlined),
-                    label: const Text('WhatsApp'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xff128c7e),
-                      minimumSize: const Size.fromHeight(48),
-                    ),
+                IconButton.filledTonal(
+                  tooltip: 'Share via WhatsApp',
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xffe8f5e9),
+                    foregroundColor: const Color(0xff128c7e),
                   ),
+                  onPressed: () async {
+                    try {
+                      await const WhatsAppService().openCustomerChat(detail);
+                    } catch (error) {
+                      if (context.mounted) {
+                        showMessage(
+                          context,
+                          errorMessage(error),
+                          error: true,
+                        );
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.chat_outlined),
                 ),
                 const SizedBox(width: 8),
                 IconButton.filledTonal(
@@ -1076,18 +1074,28 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                       }
                     }
                   },
-                  icon: const Icon(Icons.share),
+                  icon: const Icon(Icons.share_outlined),
                 ),
                 const SizedBox(width: 8),
-                IconButton.filledTonal(
-                  tooltip: 'Bluetooth thermal print',
-                  onPressed: () => showModalBottomSheet<void>(
-                    context: context,
-                    isScrollControlled: true,
-                    showDragHandle: true,
-                    builder: (_) => ThermalPrintSheet(invoice: detail),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      showDragHandle: true,
+                      builder: (_) => ThermalPrintSheet(invoice: detail),
+                    ),
+                    icon: const Icon(Icons.print_outlined),
+                    label: const Text('Print Bill'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xff057c73),
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
                   ),
-                  icon: const Icon(Icons.print_outlined),
                 ),
               ],
             ),

@@ -26,14 +26,29 @@ class WhatsAppService {
       'Thank you.',
     ].join('\n');
 
-    return Uri.https('wa.me', '/$phone', {'text': message});
+    if (phone != null) {
+      return Uri.https('wa.me', '/$phone', {'text': message});
+    }
+    return Uri.https('api.whatsapp.com', '/send', {'text': message});
   }
 
   Future<void> openCustomerChat(InvoiceDetail detail) async {
-    final opened = await launchUrl(
-      customerChatUrl(detail),
+    final url = customerChatUrl(detail);
+    var opened = await launchUrl(
+      url,
       mode: LaunchMode.externalApplication,
     );
+    if (!opened) {
+      // Fallback to whatsapp:// deep link scheme if web launcher didn't intercept
+      final phone = _internationalPhone(detail.invoice['customer_phone'] as String?);
+      final text = url.queryParameters['text'] ?? '';
+      final deepLink = Uri.parse(
+        phone != null
+            ? 'whatsapp://send?phone=$phone&text=${Uri.encodeComponent(text)}'
+            : 'whatsapp://send?text=${Uri.encodeComponent(text)}',
+      );
+      opened = await launchUrl(deepLink, mode: LaunchMode.externalApplication);
+    }
     if (!opened) {
       throw Exception(
         'Could not open WhatsApp. Please check that WhatsApp is installed.',
@@ -41,15 +56,14 @@ class WhatsAppService {
     }
   }
 
-  String _internationalPhone(String? rawPhone) {
+  String? _internationalPhone(String? rawPhone) {
     var digits = (rawPhone ?? '').replaceAll(RegExp(r'\D'), '');
     if (digits.length == 11 && digits.startsWith('0')) {
       digits = digits.substring(1);
     }
     if (digits.length == 10) return '91$digits';
     if (digits.length == 12 && digits.startsWith('91')) return digits;
-    throw const FormatException(
-      'Add a valid 10-digit customer mobile number before opening WhatsApp.',
-    );
+    if (digits.length >= 10 && digits.length <= 15) return digits;
+    return null;
   }
 }

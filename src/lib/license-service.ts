@@ -67,10 +67,55 @@ async function recordRejectedActivation(keyHash: string, message: string, ipAddr
 export async function activateLicense(input: { licenseKey: string; deviceFingerprint: string; deviceName: string; client: LicenseClient; ipAddress: string | null; userAgent: string | null }) {
   const supabase = createAdminClient();
   const keyHash = hashLicenseKey(input.licenseKey);
+  const fHash = fingerprintHash(input.deviceFingerprint);
+
+  // Check if target license is a Free Trial plan and whether this device has previously activated any other Free Trial
+  const { data: licenseRow } = await supabase
+    .from("licenses")
+    .select("id, plan_id, plans(id, name, price_in_paise)")
+    .eq("license_key_hash", keyHash)
+    .maybeSingle();
+
+  if (licenseRow) {
+    const rawPlan = licenseRow.plans as unknown as { id?: string; name?: string; price_in_paise?: number } | { id?: string; name?: string; price_in_paise?: number }[] | null;
+    const plan = Array.isArray(rawPlan) ? rawPlan[0] : rawPlan;
+    const planName = String(plan?.name ?? "").toLowerCase();
+    const isTrial = Boolean(plan && (Number(plan.price_in_paise) === 0 || planName.includes("trial") || planName.includes("free")));
+
+    if (isTrial) {
+      const { data: priorDevices } = await supabase
+        .from("devices")
+        .select("license_id")
+        .eq("fingerprint_hash", fHash)
+        .neq("license_id", licenseRow.id);
+
+      const licenseIds = Array.from(new Set((priorDevices ?? []).map((d) => d.license_id).filter(Boolean)));
+      if (licenseIds.length > 0) {
+        const { data: priorLicenses } = await supabase
+          .from("licenses")
+          .select("id, plans(name, price_in_paise)")
+          .in("id", licenseIds);
+
+        const hasUsedTrialOnDevice = (priorLicenses ?? []).some((lic) => {
+          const lp = Array.isArray(lic.plans) ? lic.plans[0] : lic.plans;
+          const p = lp as unknown as { name?: string; price_in_paise?: number } | null;
+          const name = String(p?.name ?? "").toLowerCase();
+          return Boolean(p && (Number(p.price_in_paise) === 0 || name.includes("trial") || name.includes("free")));
+        });
+
+        if (hasUsedTrialOnDevice) {
+          const errorMsg = "You have already used your Free Trail Plan, Please choose other plan";
+          await recordRejectedActivation(keyHash, errorMsg, input.ipAddress, input.userAgent);
+          throw new LicenseLifecycleError(errorMsg, 409);
+        }
+      }
+    }
+  }
+
   await supabase.from("licenses").update({ status: "EXPIRED" }).eq("license_key_hash", keyHash).eq("status", "ACTIVE").lte("expires_at", new Date().toISOString());
   const { data, error } = await supabase.rpc("activate_license", {
     p_license_key_hash: keyHash,
-    p_fingerprint_hash: fingerprintHash(input.deviceFingerprint),
+    p_fingerprint_hash: fHash,
     p_fingerprint_hint: fingerprintHint(input.deviceFingerprint),
     p_device_name: input.deviceName,
     p_ip_address: input.ipAddress,

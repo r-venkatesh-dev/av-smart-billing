@@ -7,7 +7,10 @@ String money(int paise) => currency.format(paise / 100);
 String formatQuantity(num value) {
   final number = value.toDouble();
   if (number == number.roundToDouble()) return number.toInt().toString();
-  return number.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+  final formatted = number.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '');
+  return formatted.endsWith('.')
+      ? formatted.substring(0, formatted.length - 1)
+      : formatted;
 }
 
 String readableUnit(String value, {num quantity = 2}) {
@@ -55,10 +58,11 @@ String errorMessage(Object error) {
   return message;
 }
 
-void showMessage(BuildContext context, String message, {bool error = false}) {
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  if (messenger == null) return;
-
+void showMessengerMessage(
+  ScaffoldMessengerState messenger,
+  String message, {
+  bool error = false,
+}) {
   messenger.hideCurrentSnackBar();
   messenger.showSnackBar(
     SnackBar(
@@ -89,6 +93,12 @@ void showMessage(BuildContext context, String message, {bool error = false}) {
       duration: const Duration(seconds: 3),
     ),
   );
+}
+
+void showMessage(BuildContext context, String message, {bool error = false}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  showMessengerMessage(messenger, message, error: error);
 }
 
 class AppDialog extends StatelessWidget {

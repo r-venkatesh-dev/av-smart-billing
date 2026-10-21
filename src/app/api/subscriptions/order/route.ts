@@ -46,6 +46,58 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, message: "The selected plan is not available for online purchase." }, { status: 409 });
   }
 
+  const isFreeTrial =
+    Number(plan.price_in_paise) === 0 ||
+    plan.name.toLowerCase().includes("trial") ||
+    plan.name.toLowerCase().includes("free");
+
+  if (isFreeTrial) {
+    const rawPhone = parsed.data.phone;
+    const digits = rawPhone.replace(/\D/g, "");
+    const last10 = digits.slice(-10);
+
+    const [priorOrders, priorCustomers] = await Promise.all([
+      supabase
+        .from("subscription_orders")
+        .select("id, status, amount_in_paise, plan_name, plans(price_in_paise, name)")
+        .or(`phone.eq.${digits},phone.ilike.%${last10}%`)
+        .in("status", ["PAID", "PAYMENT_CAPTURED"])
+        .not("license_id", "is", null),
+      supabase
+        .from("customers")
+        .select("id, licenses(id, plan_id, plans(price_in_paise, name))")
+        .or(`phone.eq.${digits},phone.ilike.%${last10}%`),
+    ]);
+
+    const hasPriorFreeOrder = (priorOrders.data ?? []).some((o) => {
+      if (Number(o.amount_in_paise) === 0) return true;
+      const p = Array.isArray(o.plans) ? o.plans[0] : o.plans;
+      return (
+        (p && (Number(p.price_in_paise) === 0 || p.name.toLowerCase().includes("trial") || p.name.toLowerCase().includes("free"))) ||
+        (o.plan_name ?? "").toLowerCase().includes("trial") ||
+        (o.plan_name ?? "").toLowerCase().includes("free")
+      );
+    });
+
+    const hasPriorFreeLicense = (priorCustomers.data ?? []).some((c) => {
+      const licList = Array.isArray(c.licenses) ? c.licenses : c.licenses ? [c.licenses] : [];
+      return licList.some((l: { plans?: { price_in_paise?: number; name?: string } | { price_in_paise?: number; name?: string }[] }) => {
+        const p = Array.isArray(l.plans) ? l.plans[0] : l.plans;
+        return p && (Number(p.price_in_paise) === 0 || p.name?.toLowerCase().includes("trial") || p.name?.toLowerCase().includes("free"));
+      });
+    });
+
+    if (hasPriorFreeOrder || hasPriorFreeLicense) {
+      return Response.json(
+        {
+          ok: false,
+          message: "You have already used your Free Trail Plan, Please choose other plan",
+        },
+        { status: 409 }
+      );
+    }
+  }
+
   let payableAmountInPaise = Number(plan.price_in_paise);
   let discountAppliedInPaise = 0;
   let appliedOfferName = "";

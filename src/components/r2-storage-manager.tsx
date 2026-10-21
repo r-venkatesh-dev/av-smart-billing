@@ -23,6 +23,8 @@ import {
   refreshStorageListing,
 } from "@/app/admin/storage-actions";
 import { useAdminBusy } from "@/components/admin-busy-overlay";
+import { ModalDialog } from "@/components/ui/modal-dialog";
+import { Pagination } from "@/components/ui/pagination";
 
 function formatBytes(bytes: number) {
   if (bytes === 0) return "0 B";
@@ -62,6 +64,8 @@ export function R2StorageManager({
   // Delete modal state
   const [deletingFile, setDeletingFile] = useState<R2FileItem | null>(null);
   const [isDeleting, startDeleteTransition] = useTransition();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const { runWithBusy } = useAdminBusy();
 
   const filteredFiles = files.filter((f) => {
@@ -69,6 +73,8 @@ export function R2StorageManager({
     if (query.trim() && !f.name.toLowerCase().includes(query.toLowerCase())) return false;
     return true;
   });
+
+  const paginatedFiles = filteredFiles.slice((page - 1) * pageSize, page * pageSize);
 
   const totalSize = files.reduce((acc, f) => acc + f.size, 0);
   const windowsCount = files.filter((f) => f.category === "windows").length;
@@ -164,18 +170,18 @@ export function R2StorageManager({
   }
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       {/* Header and Action */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-[.18em] text-[#057c73]">
-            Object Storage
+            Distribution &amp; Storage
           </span>
           <h1 className="font-serif text-2xl font-bold tracking-tight text-[#111322] sm:text-3xl">
-            Cloudflare R2 Files
+            App Installers &amp; Packages
           </h1>
           <p className="mt-1 text-sm text-[#667085]">
-            Maintain and distribute official desktop software installer binaries (.exe, .dmg) and mobile APK packages.
+            Manage application installers and release packages for desktop and mobile platforms.
           </p>
         </div>
 
@@ -247,7 +253,7 @@ export function R2StorageManager({
           <div className="flex flex-wrap items-center gap-6">
             <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
               <CheckCircle2 size={15} className="text-emerald-500" />
-              Connected to Cloudflare R2
+              Connected to Storage
             </span>
             <span>
               <strong>Bucket:</strong> <code className="rounded bg-slate-100 px-1 py-0.5 text-slate-800">{bucketName}</code>
@@ -420,7 +426,7 @@ export function R2StorageManager({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eaecf0]">
-              {filteredFiles.map((file) => {
+              {paginatedFiles.map((file) => {
                 const isCopied = copiedKey === file.key;
                 return (
                   <tr key={file.key} className="transition hover:bg-[#fafbff]">
@@ -539,60 +545,65 @@ export function R2StorageManager({
             </p>
           </div>
         ) : null}
+
+        <Pagination
+          totalItems={filteredFiles.length}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(newSize) => {
+            setPageSize(newSize);
+            setPage(1);
+          }}
+        />
       </div>
 
       {/* Delete Confirmation Modal */}
-      {deletingFile ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm animate-in fade-in duration-150"
-        >
-          <div className="surface w-full max-w-md overflow-hidden rounded-2xl border border-[#eaecf0] bg-white p-6 shadow-2xl">
-            <div className="flex items-start gap-4">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
-                <AlertTriangle size={22} />
-              </div>
-              <div className="flex-1">
-                <h3 className="text-base font-bold text-[#101828]">Delete R2 Installer File</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#667085]">
-                  Are you sure you want to permanently delete{" "}
-                  <strong className="text-[#344054] font-mono break-all">{deletingFile.name}</strong> from Cloudflare R2?
-                </p>
-                <div className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-800 border border-amber-200">
-                  ⚠️ Existing users or download links targeting this file will receive a 404 Not Found error once deleted.
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 flex justify-end gap-3 border-t border-[#f2f4f7] pt-4">
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => setDeletingFile(null)}
-                className="focus-ring rounded-xl border border-[#d0d5dd] px-4 py-2.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f9fafb]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={confirmDelete}
-                className="focus-ring inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-60"
-              >
-                {isDeleting ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" />
-                    Deleting…
-                  </>
-                ) : (
-                  "Yes, Delete from R2"
-                )}
-              </button>
-            </div>
+      <ModalDialog
+        open={Boolean(deletingFile)}
+        onClose={() => setDeletingFile(null)}
+        title="Delete Installer File"
+        description="Permanent removal from storage"
+        icon={<AlertTriangle size={20} />}
+        destructive={true}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={() => setDeletingFile(null)}
+              className="focus-ring rounded-xl border border-[#d0d5dd] px-4 py-2.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f9fafb]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={confirmDelete}
+              className="focus-ring inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-60"
+            >
+              {isDeleting ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  Deleting…
+                </>
+              ) : (
+                "Delete File"
+              )}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-xs leading-relaxed text-[#667085]">
+            Are you sure you want to permanently delete{" "}
+            <strong className="text-[#344054] font-mono break-all">{deletingFile?.name}</strong>?
+          </p>
+          <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800 border border-amber-200">
+            ⚠️ Any existing direct download links pointing to this file will become unavailable once deleted.
           </div>
         </div>
-      ) : null}
+      </ModalDialog>
     </div>
   );
 }

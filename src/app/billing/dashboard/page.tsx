@@ -79,7 +79,7 @@ export default async function BillingDashboardPage() {
             <div>
               <h2 className="font-bold">Recent invoices</h2>
               <p className="mt-1 text-xs text-[#98a2b3]">
-                Latest transactions stored in Supabase
+                Latest business transactions
               </p>
             </div>
             <Link

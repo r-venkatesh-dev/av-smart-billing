@@ -25,7 +25,10 @@ class LicenseSession {
   final bool allowCloudBackup;
   final bool allowReportsExports;
 
-  bool get isActive => DateTime.now().isBefore(validUntil);
+  bool get isExpired =>
+      !DateTime.now().isBefore(expiresAt) || !DateTime.now().isBefore(validUntil);
+
+  bool get isActive => !isExpired;
   Map<String, Object?> toJson() => {
     'token': token,
     'publicKey': publicKey,

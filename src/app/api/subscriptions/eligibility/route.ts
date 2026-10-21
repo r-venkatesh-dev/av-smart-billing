@@ -53,9 +53,42 @@ export async function POST(request: NextRequest) {
 
   const isFirstTimeCustomer = (customerCount ?? 0) === 0 && (orderCount ?? 0) === 0;
 
+  // Check 3: Check if phone already used a Free Trial plan
+  const [priorFreeOrders, priorFreeCustomers] = await Promise.all([
+    supabase
+      .from("subscription_orders")
+      .select("id, status, amount_in_paise, plan_name, plans(price_in_paise, name)")
+      .or(`phone.eq.${digits},phone.ilike.%${last10}%`)
+      .in("status", ["PAID", "PAYMENT_CAPTURED"])
+      .not("license_id", "is", null),
+    supabase
+      .from("customers")
+      .select("id, licenses(id, plan_id, plans(price_in_paise, name))")
+      .or(`phone.eq.${digits},phone.ilike.%${last10}%`),
+  ]);
+
+  const hasUsedFreeTrial =
+    (priorFreeOrders.data ?? []).some((o) => {
+      if (Number(o.amount_in_paise) === 0) return true;
+      const p = Array.isArray(o.plans) ? o.plans[0] : o.plans;
+      return (
+        (p && (Number(p.price_in_paise) === 0 || p.name.toLowerCase().includes("trial") || p.name.toLowerCase().includes("free"))) ||
+        (o.plan_name ?? "").toLowerCase().includes("trial") ||
+        (o.plan_name ?? "").toLowerCase().includes("free")
+      );
+    }) ||
+    (priorFreeCustomers.data ?? []).some((c) => {
+      const licList = Array.isArray(c.licenses) ? c.licenses : c.licenses ? [c.licenses] : [];
+      return licList.some((l: { plans?: { price_in_paise?: number; name?: string } | { price_in_paise?: number; name?: string }[] }) => {
+        const p = Array.isArray(l.plans) ? l.plans[0] : l.plans;
+        return p && (Number(p.price_in_paise) === 0 || p.name?.toLowerCase().includes("trial") || p.name?.toLowerCase().includes("free"));
+      });
+    });
+
   return Response.json({
     ok: true,
     phone: last10,
     isFirstTimeCustomer,
+    hasUsedFreeTrial,
   });
 }

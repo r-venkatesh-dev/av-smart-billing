@@ -16,7 +16,7 @@ export default async function Page() {
         <PageHeader
           eyebrow={business.companyName}
           title="Products"
-          description="Barcode-ready products, pricing, GST and traceable stock records from Supabase."
+          description="Barcode-ready products, pricing, GST and traceable stock records."
           actionLabel="Add product"
           actionHref="/billing/products/new"
         />

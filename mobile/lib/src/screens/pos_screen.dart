@@ -98,6 +98,37 @@ class PosScreenState extends State<PosScreen> {
     setState(() {});
   }
 
+  Future<void> _editQuantity(Product product) async {
+    final existing =
+        cart.where((line) => line.product.id == product.id).firstOrNull;
+    final value = await showDialog<double>(
+      context: context,
+      builder: (context) => LineQuantityDialog(
+        product: product,
+        initialQuantity: existing?.quantity ?? 1.0,
+      ),
+    );
+    if (value != null && mounted) {
+      if (existing != null) {
+        if (value <= 0) {
+          setState(() => cart.removeWhere((l) => l.product.id == product.id));
+        } else {
+          setState(() => existing.quantity = value);
+        }
+      } else if (value > 0) {
+        setState(() {
+          cart.add(
+            CartLine(
+              product: product,
+              quantity: value,
+              discountPercent: product.discountPercent,
+            ),
+          );
+        });
+      }
+    }
+  }
+
   int get total => cart.fold(
     0,
     (sum, line) =>
@@ -540,6 +571,9 @@ class PosScreenState extends State<PosScreen> {
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final product = matches[index];
+                      final inCart = cart
+                          .where((line) => line.product.id == product.id)
+                          .firstOrNull;
                       return Card(
                         color: product.discountPercent > 0
                             ? const Color(0xfffff8e7)
@@ -547,6 +581,7 @@ class PosScreenState extends State<PosScreen> {
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
                           onTap: () => _add(product),
+                          onLongPress: () => _editQuantity(product),
                           child: Padding(
                             padding: const EdgeInsets.all(14),
                             child: Row(
@@ -576,68 +611,116 @@ class PosScreenState extends State<PosScreen> {
                                         ),
                                       ),
                                       const SizedBox(height: 5),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 2.5,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: product.stockQuantity <= 0
-                                              ? const Color(0xfffef2f2)
-                                              : product.stockQuantity <= 5
-                                                  ? const Color(0xfffffbeb)
-                                                  : const Color(0xfff1f5f9),
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                          border: Border.all(
-                                            color: product.stockQuantity <= 0
-                                                ? const Color(0xfffecaca)
-                                                : product.stockQuantity <= 5
-                                                    ? const Color(0xfffde68a)
-                                                    : const Color(0xffe2e8f0),
-                                            width: 0.8,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              product.stockQuantity <= 0
-                                                  ? Icons.cancel_outlined
-                                                  : product.stockQuantity <= 5
-                                                      ? Icons
-                                                          .warning_amber_rounded
-                                                      : Icons
-                                                          .inventory_2_outlined,
-                                              size: 13,
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 2.5,
+                                            ),
+                                            decoration: BoxDecoration(
                                               color: product.stockQuantity <= 0
-                                                  ? const Color(0xffdc2626)
+                                                  ? const Color(0xfffef2f2)
                                                   : product.stockQuantity <= 5
-                                                      ? const Color(
-                                                          0xffd97706)
-                                                      : const Color(
-                                                          0xff475569),
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              stockLabel(
-                                                product.stockQuantity,
-                                                product.unit,
-                                              ),
-                                              style: TextStyle(
+                                                      ? const Color(0xfffffbeb)
+                                                      : const Color(0xfff1f5f9),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                              border: Border.all(
                                                 color: product.stockQuantity <= 0
-                                                    ? const Color(0xffdc2626)
+                                                    ? const Color(0xfffecaca)
                                                     : product.stockQuantity <= 5
-                                                        ? const Color(
-                                                            0xffb45309)
-                                                        : const Color(
-                                                            0xff334155),
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
+                                                        ? const Color(0xfffde68a)
+                                                        : const Color(0xffe2e8f0),
+                                                width: 0.8,
                                               ),
                                             ),
-                                          ],
-                                        ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  product.stockQuantity <= 0
+                                                      ? Icons.cancel_outlined
+                                                      : product.stockQuantity <= 5
+                                                          ? Icons
+                                                              .warning_amber_rounded
+                                                          : Icons
+                                                              .inventory_2_outlined,
+                                                  size: 13,
+                                                  color: product.stockQuantity <= 0
+                                                      ? const Color(0xffdc2626)
+                                                      : product.stockQuantity <= 5
+                                                          ? const Color(
+                                                              0xffd97706)
+                                                          : const Color(
+                                                              0xff475569),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  stockLabel(
+                                                    product.stockQuantity,
+                                                    product.unit,
+                                                  ),
+                                                  style: TextStyle(
+                                                    color: product.stockQuantity <= 0
+                                                        ? const Color(0xffdc2626)
+                                                        : product.stockQuantity <= 5
+                                                            ? const Color(
+                                                                0xffb45309)
+                                                            : const Color(
+                                                                0xff334155),
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          if (inCart != null)
+                                            InkWell(
+                                              onTap: () => _editQuantity(product),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 2.5,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xff057c73)
+                                                      .withOpacity(0.12),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                    color: const Color(0xff057c73),
+                                                    width: 0.8,
+                                                  ),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Text(
+                                                      '${formatQuantity(inCart.quantity)} ${readableUnit(product.unit, quantity: inCart.quantity)} in bill',
+                                                      style: const TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight: FontWeight.bold,
+                                                        color: Color(0xff057c73),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 2),
+                                                    const Icon(Icons.edit,
+                                                        size: 10,
+                                                        color: Color(0xff057c73)),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                       if (product.discountPercent > 0)
                                         Padding(
@@ -658,6 +741,7 @@ class PosScreenState extends State<PosScreen> {
                                 const SizedBox(width: 10),
                                 Column(
                                   mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
                                     Text(
                                       money(product.priceInPaise),
@@ -666,14 +750,38 @@ class PosScreenState extends State<PosScreen> {
                                       ),
                                     ),
                                     const SizedBox(height: 6),
-                                    const Icon(
-                                      Icons.add_circle,
-                                      color: Color(0xff057c73),
-                                      size: 30,
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(),
+                                          tooltip: 'Set weight / quantity',
+                                          icon: const Icon(
+                                            Icons.scale_outlined,
+                                            color: Color(0xff057c73),
+                                            size: 22,
+                                          ),
+                                          onPressed: () => _editQuantity(product),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        InkWell(
+                                          onTap: () => _add(product),
+                                          borderRadius:
+                                              BorderRadius.circular(16),
+                                          child: const Icon(
+                                            Icons.add_circle,
+                                            color: Color(0xff057c73),
+                                            size: 28,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    const Text(
-                                      'Add',
-                                      style: TextStyle(fontSize: 11),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      inCart != null ? 'Add +1' : 'Add',
+                                      style: const TextStyle(fontSize: 10),
                                     ),
                                   ],
                                 ),

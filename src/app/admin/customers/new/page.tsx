@@ -3,12 +3,12 @@ import { PageHeader } from "@/components/ui";
 
 export default function NewCustomerPage() {
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       <PageHeader
         backHref="/admin/customers"
         eyebrow="Management"
         title="Add customer"
-        description="Create a customer record in Supabase."
+        description="Add a new business or customer profile."
       />
       <CustomerForm />
     </div>
