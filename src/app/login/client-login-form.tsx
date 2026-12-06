@@ -70,6 +70,7 @@ function saveBrowserActivation(result: ActivationResponse, deviceFingerprint: st
 export function ClientLoginForm() {
   const router = useRouter();
   const [licenseKey, setLicenseKey] = useState("");
+  const [maskedWarning, setMaskedWarning] = useState(false);
   const [deviceName, setDeviceName] = useState("Web Billing Browser");
   const [hasSavedSession, setHasSavedSession] = useState(false);
   const [pending, setPending] = useState(false);
@@ -92,6 +93,18 @@ export function ClientLoginForm() {
   async function handleLicenseSignIn(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
+    const formRaw = String(new FormData(event.currentTarget).get("licenseKey") ?? "");
+    const rawValue = formRaw || licenseKey;
+    const formatted = formatLicenseKeyInput(rawValue);
+    const charCount = formatted.replaceAll("-", "").length;
+    if (!/^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3}$/.test(formatted)) {
+      setError(
+        maskedWarning || rawValue.includes("•")
+          ? "That is a masked license hint (••••). Reveal and copy the full 16-character key using the Eye icon in Admin → Licenses."
+          : `Enter the complete 16-character license key (currently ${charCount}/16 characters).`,
+      );
+      return;
+    }
     setPending(true);
     setError(null);
     try {
@@ -100,7 +113,7 @@ export function ClientLoginForm() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          licenseKey: licenseKey.trim().toUpperCase(),
+          licenseKey: formatted,
           deviceName: deviceName.trim() || identity.deviceName,
           deviceFingerprint: identity.fingerprint,
         }),
@@ -159,8 +172,13 @@ export function ClientLoginForm() {
         <label className="block">
           <span className="mb-1.5 flex items-center justify-between text-xs font-semibold text-[#344054]">
             <span>License key</span>
-            <span className="font-mono text-[10px] font-normal text-[#98a2b3]">
-              16-character key
+            <span
+              className={`font-mono text-[10px] font-semibold ${licenseKey.replaceAll("-", "").length === 16
+                  ? "text-[#057c73]"
+                  : "text-[#98a2b3]"
+                }`}
+            >
+              {licenseKey.replaceAll("-", "").length}/16 chars
             </span>
           </span>
           <div className="relative">
@@ -172,13 +190,14 @@ export function ClientLoginForm() {
               name="licenseKey"
               required
               value={licenseKey}
-              onChange={(event) =>
-                setLicenseKey(formatLicenseKeyInput(event.target.value))
-              }
+              onChange={(event) => {
+                const raw = event.target.value;
+                setMaskedWarning(raw.includes("•") || raw.includes("*"));
+                setLicenseKey(formatLicenseKeyInput(raw));
+              }}
               placeholder="XXXX-XXXX-XXXX-XXXX"
               autoComplete="off"
               spellCheck={false}
-              maxLength={19}
               className="focus-ring h-11 w-full rounded-xl border border-[#d0d7de] bg-white pl-10 pr-3 font-mono text-sm font-semibold uppercase tracking-[.12em] text-[#172034] placeholder:font-normal placeholder:tracking-[.08em] placeholder:text-[#98a2b3]"
             />
           </div>
