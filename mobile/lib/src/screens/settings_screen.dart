@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app.dart';
+import '../gmail_integration_service.dart';
 import '../models.dart';
 import '../payment_qr_service.dart';
 import '../ui_helpers.dart';
@@ -18,21 +19,344 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen>
+    with WidgetsBindingObserver {
   Map<String, Object?>? business;
   bool busy = false;
   bool qrBusy = false;
+  bool gmailLoading = false;
+  bool gmailActionBusy = false;
+  bool _awaitingGmailReturn = false;
+  String? gmailStatusError;
+  GmailConnectionStatus? gmailStatus;
   final qrService = PaymentQrService();
+  final gmailService = GmailIntegrationService();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+    _loadGmailStatus(silent: true);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _awaitingGmailReturn) {
+      _awaitingGmailReturn = false;
+      _loadGmailStatus(silent: true);
+    }
   }
 
   Future<void> _load() async {
     final value = await widget.controller.database.getBusiness();
     if (mounted) setState(() => business = value);
+  }
+
+  Future<void> _loadGmailStatus({bool silent = false}) async {
+    final session = widget.controller.session;
+    if (session == null) return;
+    if (mounted) {
+      setState(() {
+        gmailLoading = true;
+        if (!silent) gmailStatusError = null;
+      });
+    }
+    try {
+      final status = await gmailService.status(session.token);
+      if (mounted) {
+        setState(() {
+          gmailStatus = status;
+          gmailStatusError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          gmailStatusError = errorMessage(error);
+        });
+        if (!silent) {
+          showMessage(context, errorMessage(error), error: true);
+        }
+      }
+    } finally {
+      if (mounted) setState(() => gmailLoading = false);
+    }
+  }
+
+  Future<void> _connectGmail(LicenseSession session) async {
+    if (gmailActionBusy) return;
+    setState(() => gmailActionBusy = true);
+    try {
+      final connectUrl = await gmailService.createConnectUrl(session.token);
+      _awaitingGmailReturn = true;
+      final launched = await launchUrl(
+        Uri.parse(connectUrl),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) {
+        _awaitingGmailReturn = false;
+        if (mounted) {
+          showMessage(
+            context,
+            'Could not open browser for Google sign-in.',
+            error: true,
+          );
+        }
+      }
+    } catch (error) {
+      _awaitingGmailReturn = false;
+      if (mounted) showMessage(context, errorMessage(error), error: true);
+    } finally {
+      if (mounted) setState(() => gmailActionBusy = false);
+    }
+  }
+
+  Future<void> _disconnectGmail(LicenseSession session) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AppDialog(
+        icon: Icons.link_off_rounded,
+        title: const Text('Disconnect Gmail?'),
+        content: Text(
+          'This will unlink ${gmailStatus?.email ?? 'your Gmail account'} from AV Smartbilling. You can connect another Gmail account anytime.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            child: const Text('Disconnect'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => gmailActionBusy = true);
+    try {
+      await gmailService.disconnect(session.token);
+      if (mounted) {
+        setState(() {
+          gmailStatus = const GmailConnectionStatus(
+            configured: true,
+            connected: false,
+            email: null,
+            status: 'DISCONNECTED',
+            lastSyncedAt: null,
+            lastError: '',
+            connectedBySource: null,
+          );
+        });
+        showMessage(context, 'Gmail account disconnected.');
+      }
+    } catch (error) {
+      if (mounted) showMessage(context, errorMessage(error), error: true);
+    } finally {
+      if (mounted) setState(() => gmailActionBusy = false);
+    }
+  }
+
+  Future<void> _openGmailOrdersSheet(LicenseSession session) async {
+    if (gmailActionBusy) return;
+    setState(() => gmailActionBusy = true);
+    try {
+      final result = await gmailService.fetchOrders(session.token);
+      if (!mounted) return;
+      await _loadGmailStatus(silent: true);
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (sheetContext) => DraggableScrollableSheet(
+          initialChildSize: 0.7,
+          minChildSize: 0.45,
+          maxChildSize: 0.92,
+          expand: false,
+          builder: (_, scrollController) => Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xffe6f4f2),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.delivery_dining_rounded,
+                        color: Color(0xff004d40),
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Swiggy & Zomato Orders',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xff0f172a),
+                            ),
+                          ),
+                          Text(
+                            result.email,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xff64748b),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(sheetContext),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: result.orders.isEmpty
+                      ? const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(20),
+                            child: Text(
+                              'No recent Swiggy or Zomato order emails were found in this Gmail account.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Color(0xff64748b),
+                              ),
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          controller: scrollController,
+                          itemCount: result.orders.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (_, idx) {
+                            final order = result.orders[idx];
+                            final isSwiggy = order.platform == 'SWIGGY';
+                            return Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: const Color(0xfff8fafc),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xffe2e8f0),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: isSwiggy
+                                              ? const Color(0xffffedd5)
+                                              : const Color(0xffffe4e6),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          order.platform,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color: isSwiggy
+                                                ? const Color(0xffc2410c)
+                                                : const Color(0xffbe123c),
+                                          ),
+                                        ),
+                                      ),
+                                      if (order.orderId != null) ...[
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          '#${order.orderId}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xff0f172a),
+                                          ),
+                                        ),
+                                      ],
+                                      const Spacer(),
+                                      if (order.totalFormatted != null)
+                                        Text(
+                                          order.totalFormatted!,
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xff004d40),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    order.subject,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xff1e293b),
+                                    ),
+                                  ),
+                                  if (order.snippet.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      order.snippet,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: Color(0xff64748b),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) showMessage(context, errorMessage(error), error: true);
+    } finally {
+      if (mounted) setState(() => gmailActionBusy = false);
+    }
   }
 
   Future<void> _editBusiness() async {
@@ -178,6 +502,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _buildStoreCard(),
                 const SizedBox(height: 10),
                 _buildQrCodeCard(),
+                const SizedBox(height: 10),
+                _buildGmailCard(session),
                 const SizedBox(height: 10),
                 _buildLicenseCard(session),
                 const SizedBox(height: 10),
@@ -964,6 +1290,258 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGmailCard(LicenseSession session) {
+    final status = gmailStatus;
+    final isLinked = status?.isLinked == true;
+    final isConnected = status?.connected == true;
+    final needsReconnect = status?.status == 'ERROR';
+
+    final badgeBg = isConnected
+        ? const Color(0xffdcfce7)
+        : needsReconnect
+        ? const Color(0xfffee2e2)
+        : const Color(0xfffef3c7);
+    final badgeBorder = isConnected
+        ? const Color(0xff86efac)
+        : needsReconnect
+        ? const Color(0xfffca5a5)
+        : const Color(0xfffde68a);
+    final badgeText = isConnected
+        ? 'Connected'
+        : needsReconnect
+        ? 'Reconnect Needed'
+        : 'Not Linked';
+    final badgeColor = isConnected
+        ? const Color(0xff15803d)
+        : needsReconnect
+        ? const Color(0xffb91c1c)
+        : const Color(0xffb45309);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xffe2e8f0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xffe6f4f2),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.mark_email_read_outlined,
+                  color: Color(0xff004d40),
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'GMAIL ORDER SYNC',
+                  style: TextStyle(
+                    fontSize: 12,
+                    letterSpacing: 0.8,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xff004d40),
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: badgeBorder),
+                ),
+                child: Text(
+                  badgeText,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: badgeColor,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                onPressed: gmailLoading ? null : () => _loadGmailStatus(),
+                tooltip: 'Refresh Gmail status',
+                icon: gmailLoading
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xff004d40),
+                        ),
+                      )
+                    : const Icon(
+                        Icons.refresh_rounded,
+                        size: 19,
+                        color: Color(0xff004d40),
+                      ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (isLinked) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xfff8fafc),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xffe2e8f0)),
+              ),
+              child: Column(
+                children: [
+                  _buildInfoRow('Linked Gmail', status!.email ?? ''),
+                  const SizedBox(height: 6),
+                  _buildInfoRow(
+                    'Last Synced',
+                    status.lastSyncedAt != null
+                        ? status.lastSyncedAt!.toLocal().toString().substring(
+                            0,
+                            16,
+                          )
+                        : 'Not synced yet',
+                  ),
+                ],
+              ),
+            ),
+            if (status.lastError.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                status.lastError,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xffb91c1c),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: gmailActionBusy || needsReconnect
+                  ? null
+                  : () => _openGmailOrdersSheet(session),
+              icon: const Icon(Icons.delivery_dining_rounded, size: 19),
+              label: Text(
+                gmailActionBusy
+                    ? 'Syncing Orders…'
+                    : 'View Swiggy & Zomato Orders',
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xff004d40),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: gmailActionBusy
+                        ? null
+                        : () => _connectGmail(session),
+                    icon: const Icon(Icons.sync_rounded, size: 17),
+                    label: Text(needsReconnect ? 'Reconnect' : 'Switch Gmail'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xff004d40),
+                      side: const BorderSide(color: Color(0xff004d40)),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: gmailActionBusy
+                        ? null
+                        : () => _disconnectGmail(session),
+                    icon: const Icon(Icons.link_off_rounded, size: 17),
+                    label: const Text('Disconnect'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xffdc2626),
+                      side: const BorderSide(color: Color(0xfffca5a5)),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xfff8fafc),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xffe2e8f0)),
+              ),
+              child: const Text(
+                'Connect your store Gmail account using Google sign-in to automatically read Swiggy and Zomato order confirmation emails.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: Color(0xff475569),
+                ),
+              ),
+            ),
+            if (gmailStatusError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                gmailStatusError!,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xff64748b),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: gmailActionBusy ? null : () => _connectGmail(session),
+              icon: const Icon(Icons.mail_outline_rounded, size: 20),
+              label: Text(
+                gmailActionBusy
+                    ? 'Opening Google Sign-In…'
+                    : 'Connect your Gmail',
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xff004d40),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
