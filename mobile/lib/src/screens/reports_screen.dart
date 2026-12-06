@@ -44,8 +44,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
     report = _load();
   }
 
-  Future<SalesReport> _load() =>
-      widget.controller.database.salesReport(from, to);
+  Future<SalesReport> _load() async {
+    if (widget.controller.isOnline) {
+      await widget.controller.syncGmailInBackground();
+    }
+    return widget.controller.salesReport(from, to);
+  }
 
   void _applyPreset(DatePreset preset) {
     final now = DateTime.now();
@@ -550,6 +554,69 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         ),
                       ],
                     ),
+                    if (widget.controller.isOnline) ...[
+                      const SizedBox(height: 16),
+
+                      // Revenue by Channel (POS, Swiggy, Zomato)
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: const Color(0xffe2e8f0),
+                            width: 1,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(
+                                  Icons.delivery_dining_rounded,
+                                  size: 18,
+                                  color: Color(0xff004d40),
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Sales by Channel',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xff004d40),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            _ChannelReportRow(
+                              label: 'Direct / POS',
+                              count: value.directCount,
+                              amount: value.directSales,
+                              total: totalSales,
+                              color: const Color(0xff057c73),
+                            ),
+                            const SizedBox(height: 10),
+                            _ChannelReportRow(
+                              label: 'Swiggy (Gmail)',
+                              count: value.swiggyCount,
+                              amount: value.swiggySales,
+                              total: totalSales,
+                              color: const Color(0xffc2410c),
+                            ),
+                            const SizedBox(height: 10),
+                            _ChannelReportRow(
+                              label: 'Zomato (Gmail)',
+                              count: value.zomatoCount,
+                              amount: value.zomatoSales,
+                              total: totalSales,
+                              color: const Color(0xffbe123c),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
 
                     // Modern Instant Export Hub Card
@@ -1101,6 +1168,63 @@ class _PaymentModeRow extends StatelessWidget {
             fontSize: 14,
             fontWeight: FontWeight.w700,
             color: Color(0xff0f172a),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ChannelReportRow extends StatelessWidget {
+  const _ChannelReportRow({
+    required this.label,
+    required this.count,
+    required this.amount,
+    required this.total,
+    required this.color,
+  });
+
+  final String label;
+  final int count;
+  final int amount;
+  final int total;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = total > 0 ? (amount / total).clamp(0.0, 1.0) : 0.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              '$label ($count)',
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xff334155),
+              ),
+            ),
+            const Spacer(),
+            Text(
+              money(amount),
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: Color(0xff0f172a),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: pct,
+            minHeight: 6,
+            backgroundColor: const Color(0xffe2e8f0),
+            valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),
       ],

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { Boxes, Building2, Calculator, CircleDollarSign, FileBarChart, FileText, HardDrive, KeyRound, LayoutDashboard, LogOut, Menu, MonitorSmartphone, Package, ScanBarcode, Settings, Smartphone, Users, WalletCards, Warehouse, X } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
-import { logout } from "@/app/login/actions";
+import { logout, logoutClient } from "@/app/login/actions";
 import { GlobalSearch } from "@/components/global-search";
 import { NavigationFeedback } from "@/components/navigation-feedback";
 import { SessionStatus } from "@/components/session-status";
@@ -86,15 +86,18 @@ export function AppShell({ mode, children, user, allowReportsExports = true }: {
               </button>
             </form>
           ) : user ? (
-            <div className="mt-3 flex items-center gap-3 px-1 py-2">
-              <div className="grid size-9 place-items-center rounded-full bg-[#343a60] text-xs font-bold">
-                {user.fullName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-xs font-semibold">{user.fullName}</p>
-                <p className="text-[11px] text-[#858aa9]">Licensed customer</p>
-              </div>
-            </div>
+            <form action={logoutClient} className="mt-3">
+              <button className="focus-ring flex w-full items-center gap-3 rounded-xl px-1 py-2 text-left hover:bg-white/[.05]" title="Sign out">
+                <div className="grid size-9 place-items-center rounded-full bg-[#343a60] text-xs font-bold">
+                  {user.fullName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold">{user.fullName}</p>
+                  <p className="text-[11px] text-[#858aa9]">Licensed customer</p>
+                </div>
+                <LogOut aria-hidden="true" size={14} className="text-[#858aa9]" />
+              </button>
+            </form>
           ) : null}
         </div>
       </aside>

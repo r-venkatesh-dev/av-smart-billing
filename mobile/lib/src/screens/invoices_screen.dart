@@ -44,6 +44,8 @@ enum InvoiceFilter {
   paid,
   pending,
   today,
+  swiggy,
+  zomato,
 }
 
 enum InvoiceSort {
@@ -96,9 +98,26 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
   }
 
   Future<void> _refresh() async {
+    await widget.controller.syncGmailInBackground(force: true);
     final next = widget.controller.invoices();
-    setState(() => invoices = next);
+    if (mounted) setState(() => invoices = next);
     await next;
+  }
+
+  Future<void> _syncGmail() async {
+    try {
+      final result = await widget.controller.syncGmailOrders();
+      await _refresh();
+      if (!mounted) return;
+      showMessage(
+        context,
+        result.importedCount > 0
+            ? 'Synced ${result.importedCount} new delivery order${result.importedCount == 1 ? '' : 's'}.'
+            : 'Gmail orders are up to date.',
+      );
+    } catch (error) {
+      if (mounted) showMessage(context, errorMessage(error), error: true);
+    }
   }
 
   bool _isToday(DateTime date) {
@@ -281,6 +300,31 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             letterSpacing: 0.2,
           ),
         ),
+        actions: [
+          ListenableBuilder(
+            listenable: widget.controller,
+            builder: (context, _) {
+              if (!widget.controller.isOnline ||
+                  widget.controller.gmailStatus?.connected != true) {
+                return const SizedBox.shrink();
+              }
+              final syncing = widget.controller.syncingGmail;
+              return IconButton(
+                onPressed: syncing ? null : _syncGmail,
+                tooltip: 'Sync Swiggy & Zomato from Gmail',
+                icon: syncing
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.sync_rounded, color: Colors.white),
+              );
+            },
+          ),
+        ],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -397,9 +441,21 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                 final todayCount = searchedInvoices
                     .where((inv) => _isToday(inv.issuedAt))
                     .length;
+                final swiggyCount = searchedInvoices
+                    .where((inv) => inv.externalSource == 'SWIGGY')
+                    .length;
+                final zomatoCount = searchedInvoices
+                    .where((inv) => inv.externalSource == 'ZOMATO')
+                    .length;
 
+                final isOnline = widget.controller.isOnline;
+                final effectiveFilter = !isOnline &&
+                        (_activeFilter == InvoiceFilter.swiggy ||
+                            _activeFilter == InvoiceFilter.zomato)
+                    ? InvoiceFilter.all
+                    : _activeFilter;
                 final List<InvoiceSummary> filteredInvoices;
-                switch (_activeFilter) {
+                switch (effectiveFilter) {
                   case InvoiceFilter.all:
                     filteredInvoices = searchedInvoices;
                     break;
@@ -418,6 +474,16 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                         .where((inv) => _isToday(inv.issuedAt))
                         .toList();
                     break;
+                  case InvoiceFilter.swiggy:
+                    filteredInvoices = searchedInvoices
+                        .where((inv) => inv.externalSource == 'SWIGGY')
+                        .toList();
+                    break;
+                  case InvoiceFilter.zomato:
+                    filteredInvoices = searchedInvoices
+                        .where((inv) => inv.externalSource == 'ZOMATO')
+                        .toList();
+                    break;
                 }
 
                 final displayInvoices = _sortInvoices(filteredInvoices);
@@ -428,7 +494,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                     const SizedBox(height: 12),
                     // Summary Filter Chips row
                     SummaryFilterChips<InvoiceFilter>(
-                      selectedValue: _activeFilter,
+                      selectedValue: effectiveFilter,
                       onSelected: (filter) =>
                           setState(() => _activeFilter = filter),
                       items: [
@@ -456,6 +522,20 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                           count: todayCount,
                           variant: SummaryChipVariant.info,
                         ),
+                        if (isOnline) ...[
+                          SummaryChipItem(
+                            value: InvoiceFilter.swiggy,
+                            label: 'Swiggy',
+                            count: swiggyCount,
+                            variant: SummaryChipVariant.warning,
+                          ),
+                          SummaryChipItem(
+                            value: InvoiceFilter.zomato,
+                            label: 'Zomato',
+                            count: zomatoCount,
+                            variant: SummaryChipVariant.danger,
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -569,18 +649,79 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                                                     CrossAxisAlignment.start,
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
-                                                  Text(
-                                                    invoice.invoiceNumber,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      color: Color(0xff004d40),
-                                                      fontSize: 16,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      letterSpacing: -0.2,
-                                                    ),
+                                                  Row(
+                                                    children: [
+                                                      Flexible(
+                                                        child: Text(
+                                                          invoice.invoiceNumber,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: const TextStyle(
+                                                            color: Color(
+                                                              0xff004d40,
+                                                            ),
+                                                            fontSize: 16,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            letterSpacing: -0.2,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      if (isOnline &&
+                                                          (invoice.externalSource ==
+                                                                  'SWIGGY' ||
+                                                              invoice.externalSource ==
+                                                                  'ZOMATO')) ...[
+                                                        const SizedBox(
+                                                          width: 8,
+                                                        ),
+                                                        Container(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                            horizontal: 7,
+                                                            vertical: 2,
+                                                          ),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: invoice
+                                                                        .externalSource ==
+                                                                    'SWIGGY'
+                                                                ? const Color(
+                                                                    0xffffedd5,
+                                                                  )
+                                                                : const Color(
+                                                                    0xffffe4e6,
+                                                                  ),
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                              10,
+                                                            ),
+                                                          ),
+                                                          child: Text(
+                                                            invoice
+                                                                .externalSource,
+                                                            style: TextStyle(
+                                                              fontSize: 10,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              color: invoice
+                                                                          .externalSource ==
+                                                                      'SWIGGY'
+                                                                  ? const Color(
+                                                                      0xffc2410c,
+                                                                    )
+                                                                  : const Color(
+                                                                      0xffbe123c,
+                                                                    ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ],
                                                   ),
                                                   const SizedBox(height: 3),
                                                   Text(
@@ -667,43 +808,44 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                                                 ),
                                               ],
                                             ),
-                                            PopupMenuButton<String>(
-                                              icon: const Icon(
-                                                Icons.more_vert_rounded,
-                                                color: Color(0xff94a3b8),
-                                                size: 20,
-                                              ),
-                                              padding: EdgeInsets.zero,
-                                              constraints:
-                                                  const BoxConstraints(),
-                                              tooltip: 'Invoice actions',
-                                              onSelected: (value) {
-                                                if (value == 'delete') {
-                                                  _delete(invoice);
-                                                }
-                                              },
-                                              itemBuilder: (_) => const [
-                                                PopupMenuItem(
-                                                  value: 'delete',
-                                                  child: Row(
-                                                    children: [
-                                                      Icon(
-                                                        Icons.delete_outline,
-                                                        size: 18,
-                                                        color: Colors.red,
-                                                      ),
-                                                      SizedBox(width: 8),
-                                                      Text(
-                                                        'Delete invoice',
-                                                        style: TextStyle(
+                                            if (!isOnline)
+                                              PopupMenuButton<String>(
+                                                icon: const Icon(
+                                                  Icons.more_vert_rounded,
+                                                  color: Color(0xff94a3b8),
+                                                  size: 20,
+                                                ),
+                                                padding: EdgeInsets.zero,
+                                                constraints:
+                                                    const BoxConstraints(),
+                                                tooltip: 'Invoice actions',
+                                                onSelected: (value) {
+                                                  if (value == 'delete') {
+                                                    _delete(invoice);
+                                                  }
+                                                },
+                                                itemBuilder: (_) => const [
+                                                  PopupMenuItem(
+                                                    value: 'delete',
+                                                    child: Row(
+                                                      children: [
+                                                        Icon(
+                                                          Icons.delete_outline,
+                                                          size: 18,
                                                           color: Colors.red,
                                                         ),
-                                                      ),
-                                                    ],
+                                                        SizedBox(width: 8),
+                                                        Text(
+                                                          'Delete invoice',
+                                                          style: TextStyle(
+                                                            color: Colors.red,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
                                                   ),
-                                                ),
-                                              ],
-                                            ),
+                                                ],
+                                              ),
                                           ],
                                         ),
                                       ),

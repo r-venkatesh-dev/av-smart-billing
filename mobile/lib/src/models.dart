@@ -149,6 +149,8 @@ class InvoiceSummary {
     required this.issuedAt,
     required this.totalInPaise,
     required this.status,
+    this.externalSource = 'POS',
+    this.externalOrderId,
   });
   final String id;
   final String invoiceNumber;
@@ -156,6 +158,9 @@ class InvoiceSummary {
   final DateTime issuedAt;
   final int totalInPaise;
   final String status;
+  final String externalSource;
+  final String? externalOrderId;
+
   factory InvoiceSummary.fromMap(Map<String, Object?> row) => InvoiceSummary(
     id: row['id'] as String,
     invoiceNumber: row['invoice_number'] as String,
@@ -163,6 +168,8 @@ class InvoiceSummary {
     issuedAt: DateTime.parse(row['issued_at'] as String),
     totalInPaise: row['total_in_paise'] as int,
     status: row['status'] as String,
+    externalSource: (row['external_source'] as String?) ?? 'POS',
+    externalOrderId: row['external_order_id'] as String?,
   );
 }
 
@@ -184,12 +191,24 @@ class DashboardStats {
     required this.invoiceCount,
     required this.productCount,
     required this.lowStockCount,
+    this.directSales = 0,
+    this.swiggySales = 0,
+    this.zomatoSales = 0,
+    this.directCount = 0,
+    this.swiggyCount = 0,
+    this.zomatoCount = 0,
   });
   final int todaySales;
   final int totalSales;
   final int invoiceCount;
   final int productCount;
   final int lowStockCount;
+  final int directSales;
+  final int swiggySales;
+  final int zomatoSales;
+  final int directCount;
+  final int swiggyCount;
+  final int zomatoCount;
 }
 
 class CloudBackupRecord {
@@ -221,6 +240,8 @@ class ReportInvoice {
     required this.discountInPaise,
     required this.taxInPaise,
     required this.totalInPaise,
+    this.externalSource = 'POS',
+    this.externalOrderId,
   });
 
   final String invoiceNumber;
@@ -232,6 +253,8 @@ class ReportInvoice {
   final int discountInPaise;
   final int taxInPaise;
   final int totalInPaise;
+  final String externalSource;
+  final String? externalOrderId;
 }
 
 class SalesReport {
@@ -248,6 +271,25 @@ class SalesReport {
   int get invoiceCount => invoices.length;
   int get totalSales => invoices.fold(0, (sum, row) => sum + row.totalInPaise);
   int get totalTax => invoices.fold(0, (sum, row) => sum + row.taxInPaise);
+
+  int get swiggySales => invoices
+      .where((row) => row.externalSource == 'SWIGGY')
+      .fold(0, (sum, row) => sum + row.totalInPaise);
+  int get zomatoSales => invoices
+      .where((row) => row.externalSource == 'ZOMATO')
+      .fold(0, (sum, row) => sum + row.totalInPaise);
+  int get directSales => invoices
+      .where(
+        (row) =>
+            row.externalSource != 'SWIGGY' && row.externalSource != 'ZOMATO',
+      )
+      .fold(0, (sum, row) => sum + row.totalInPaise);
+  int get swiggyCount =>
+      invoices.where((row) => row.externalSource == 'SWIGGY').length;
+  int get zomatoCount =>
+      invoices.where((row) => row.externalSource == 'ZOMATO').length;
+  int get directCount =>
+      invoices.length - swiggyCount - zomatoCount;
   int get totalDiscount =>
       invoices.fold(0, (sum, row) => sum + row.discountInPaise);
   int get collected => invoices

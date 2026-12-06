@@ -52,10 +52,10 @@ export function PublicHeader() {
         <div className="ml-auto flex shrink-0 items-center gap-2 sm:ml-2">
           <Link
             href="/login"
-            className="focus-ring hidden items-center gap-1.5 px-2 py-2 text-[11px] font-semibold text-[#6d716f] md:flex"
+            className="focus-ring hidden items-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold text-[#475467] hover:text-[#057c73] md:flex"
           >
             <LockKeyhole size={14} />
-            Admin
+            Sign in
           </Link>
           <Link
             href="/subscribe"
@@ -96,7 +96,7 @@ export function PublicFooter() {
             Support
           </Link>
           <Link href="/login" className="hover:text-[#057c73]">
-            Admin login
+            Client login
           </Link>
         </nav>
       </div>

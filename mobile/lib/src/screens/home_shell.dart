@@ -201,15 +201,10 @@ class _HomeShellState extends State<HomeShell> {
       if (selectedIndex == 7) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
       _openPage(
-        widget.controller.isOnline
-            ? OnlineFoundationScreen(
-                title: 'Online Business Settings',
-                drawer: _drawer(7),
-              )
-            : SettingsScreen(
-                controller: widget.controller,
-                drawer: _drawer(7),
-              ),
+        SettingsScreen(
+          controller: widget.controller,
+          drawer: _drawer(7),
+        ),
       );
     },
     onReports: () {
@@ -236,15 +231,10 @@ class _HomeShellState extends State<HomeShell> {
         return;
       }
       _openPage(
-        widget.controller.isOnline
-            ? OnlineFoundationScreen(
-                title: 'Online Reports & Exports',
-                drawer: _drawer(5),
-              )
-            : ReportsScreen(
-                controller: widget.controller,
-                drawer: _drawer(5),
-              ),
+        ReportsScreen(
+          controller: widget.controller,
+          drawer: _drawer(5),
+        ),
       );
     },
     onCloudBackup: () {
@@ -307,14 +297,12 @@ class _HomeShellState extends State<HomeShell> {
       builder: (context, _) {
         final online = widget.controller.isOnline;
         final pages = [
-          online
-              ? const OnlineFoundationScreen(title: 'Online Billing')
-              : DashboardScreen(
-                  controller: widget.controller,
-                  revision: widget.controller.dataRevision,
-                  onSell: () => _selectPage(1),
-                  onInvoices: () => _selectPage(3),
-                ),
+          DashboardScreen(
+            controller: widget.controller,
+            revision: widget.controller.dataRevision,
+            onSell: () => _selectPage(1),
+            onInvoices: () => _selectPage(3),
+          ),
           online
               ? const OnlineFoundationScreen(title: 'Online Sell')
               : PosScreen(
@@ -322,12 +310,10 @@ class _HomeShellState extends State<HomeShell> {
                   controller: widget.controller,
                 ),
           ProductsScreen(controller: widget.controller),
-          online
-              ? const OnlineFoundationScreen(title: 'Online Invoices')
-              : InvoicesScreen(
-                  controller: widget.controller,
-                  revision: widget.controller.dataRevision,
-                ),
+          InvoicesScreen(
+            controller: widget.controller,
+            revision: widget.controller.dataRevision,
+          ),
         ];
         return Scaffold(
           key: _scaffoldKey,

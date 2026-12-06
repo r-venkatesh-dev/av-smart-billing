@@ -176,14 +176,19 @@ class OnlineBillingService {
     return (payload['invoices'] as List<dynamic>)
         .map((value) => value as Map<String, dynamic>)
         .map(
-          (value) => InvoiceSummary(
-            id: value['id'] as String,
-            invoiceNumber: value['invoiceNumber'] as String,
-            customerName: value['customerName'] as String,
-            issuedAt: DateTime.parse(value['issuedAt'] as String),
-            totalInPaise: (value['totalInPaise'] as num).toInt(),
-            status: value['status'] as String,
-          ),
+          (value) {
+            final rawSource = (value['externalSource'] as String?) ?? 'DIRECT';
+            return InvoiceSummary(
+              id: value['id'] as String,
+              invoiceNumber: value['invoiceNumber'] as String,
+              customerName: value['customerName'] as String,
+              issuedAt: DateTime.parse(value['issuedAt'] as String),
+              totalInPaise: (value['totalInPaise'] as num).toInt(),
+              status: value['status'] as String,
+              externalSource: rawSource == 'DIRECT' ? 'POS' : rawSource,
+              externalOrderId: value['externalOrderId'] as String?,
+            );
+          },
         )
         .toList();
   }
@@ -200,6 +205,48 @@ class OnlineBillingService {
       invoice: Map<String, Object?>.from(inv),
       items: items,
       business: Map<String, Object?>.from(biz),
+    );
+  }
+
+  Future<SalesReport> salesReport(
+    String token,
+    DateTime from,
+    DateTime to,
+  ) async {
+    final start = DateTime(from.year, from.month, from.day);
+    final end = DateTime(to.year, to.month, to.day, 23, 59, 59, 999);
+    final payload = await _request(
+      'GET',
+      token,
+      resource: 'report',
+      extraParams: {
+        'from': start.toUtc().toIso8601String(),
+        'to': end.toUtc().toIso8601String(),
+      },
+    );
+    final rows = (payload['invoices'] as List<dynamic>? ?? const [])
+        .map((value) => value as Map<String, dynamic>)
+        .map((value) {
+          final rawSource = (value['externalSource'] as String?) ?? 'DIRECT';
+          return ReportInvoice(
+            invoiceNumber: value['invoiceNumber'] as String,
+            customerName: (value['customerName'] as String?) ?? 'Walk-in Customer',
+            issuedAt: DateTime.parse(value['issuedAt'] as String),
+            status: value['status'] as String,
+            paymentMethod: (value['paymentMethod'] as String?) ?? 'OTHER',
+            subtotalInPaise: (value['subtotalInPaise'] as num).toInt(),
+            discountInPaise: (value['discountInPaise'] as num?)?.toInt() ?? 0,
+            taxInPaise: (value['taxInPaise'] as num?)?.toInt() ?? 0,
+            totalInPaise: (value['totalInPaise'] as num).toInt(),
+            externalSource: rawSource == 'DIRECT' ? 'POS' : rawSource,
+            externalOrderId: value['externalOrderId'] as String?,
+          );
+        })
+        .toList();
+    return SalesReport(
+      from: start,
+      to: DateTime(to.year, to.month, to.day),
+      invoices: rows,
     );
   }
 
@@ -257,12 +304,14 @@ class OnlineBillingService {
     String? resource,
     String? query,
     String? id,
+    Map<String, String>? extraParams,
     Map<String, Object?>? body,
   }) async {
     final parameters = <String, String>{
       if (resource != null) 'resource': resource,
       if (query != null && query.trim().isNotEmpty) 'query': query.trim(),
       if (id != null) 'id': id,
+      if (extraParams != null) ...extraParams,
     };
     final uri = Uri.parse(
       '$_apiUrl/api/mobile/online',

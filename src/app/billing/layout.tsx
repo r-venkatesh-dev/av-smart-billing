@@ -7,6 +7,6 @@ import { getBillingAccess } from "@/lib/billing-access";
 export default async function BillingLayout({ children }: { children: ReactNode }) {
   await connection();
   const access = await getBillingAccess();
-  if (!access) redirect("/activate?reason=session-required");
+  if (!access) redirect("/login?reason=session-required");
   return <AppShell mode="billing" user={{ fullName: access.displayName, role: access.role }} allowReportsExports={access.allowReportsExports}>{children}</AppShell>;
 }

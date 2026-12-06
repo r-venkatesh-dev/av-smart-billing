@@ -7,6 +7,6 @@ import { getCurrentAdmin } from "@/lib/auth/authorization";
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   await connection();
   const profile = await getCurrentAdmin();
-  if (!profile) redirect("/login?reason=not-authorized");
+  if (!profile) redirect("/admin-login?reason=not-authorized");
   return <AppShell mode="admin" user={{ fullName: profile.fullName, role: profile.role }}>{children}</AppShell>;
 }

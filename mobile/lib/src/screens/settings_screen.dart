@@ -37,7 +37,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
-    _loadGmailStatus(silent: true);
+    if (widget.controller.isOnline) {
+      _loadGmailStatus(silent: true);
+    }
   }
 
   @override
@@ -60,6 +62,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> _loadGmailStatus({bool silent = false}) async {
+    if (!widget.controller.isOnline) return;
     final session = widget.controller.session;
     if (session == null) return;
     if (mounted) {
@@ -171,7 +174,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (gmailActionBusy) return;
     setState(() => gmailActionBusy = true);
     try {
-      final result = await gmailService.fetchOrders(session.token);
+      final result = await widget.controller.syncGmailOrders();
       if (!mounted) return;
       await _loadGmailStatus(silent: true);
       if (!mounted) return;
@@ -235,7 +238,30 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
+                if (result.orders.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xffecfdf5),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xffa7f3d0)),
+                    ),
+                    child: Text(
+                      result.importedCount > 0
+                          ? 'Auto-imported ${result.importedCount} new order(s) into Dashboard, Invoices & Reports.'
+                          : 'All ${result.orders.length} order(s) are synced with Dashboard, Invoices & Reports.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xff15803d),
+                      ),
+                    ),
+                  ),
                 Expanded(
                   child: result.orders.isEmpty
                       ? const Center(
@@ -503,8 +529,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                 const SizedBox(height: 10),
                 _buildQrCodeCard(),
                 const SizedBox(height: 10),
-                _buildGmailCard(session),
-                const SizedBox(height: 10),
+                if (widget.controller.isOnline) ...[
+                  _buildGmailCard(session),
+                  const SizedBox(height: 10),
+                ],
                 _buildLicenseCard(session),
                 const SizedBox(height: 10),
                 _buildStorageCard(),

@@ -338,7 +338,6 @@ export function buildGoogleGmailAuthUrl(input: {
     scope: GMAIL_SCOPES.join(" "),
     access_type: "offline",
     prompt: "consent select_account",
-    include_granted_scopes: "true",
     state: input.state,
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
@@ -377,6 +376,19 @@ export async function completeGoogleGmailCallback(input: {
   if (!tokenRes.ok || !tokenJson?.access_token) {
     const reason = tokenJson?.error_description || tokenJson?.error || "Token exchange failed";
     throw new GmailIntegrationError(`Google sign-in failed: ${reason}`, 400);
+  }
+
+  const grantedScopes = new Set(
+    (tokenJson.scope ?? "").split(/\s+/).filter(Boolean),
+  );
+  if (!grantedScopes.has("https://www.googleapis.com/auth/gmail.readonly")) {
+    console.warn("Gmail OAuth callback missing gmail.readonly scope", {
+      grantedScopes: tokenJson.scope ?? "",
+    });
+    throw new GmailIntegrationError(
+      `Gmail read permission was not granted (Google returned: ${tokenJson.scope || "no scopes"}). On Google's consent screen, make sure to tick the "View your email messages and settings" checkbox before clicking Continue.`,
+      400,
+    );
   }
 
   const profile = await fetchGoogleUserEmail(tokenJson.access_token);

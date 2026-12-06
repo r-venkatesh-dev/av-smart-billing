@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'app_database.dart';
 import 'billing_mode_service.dart';
+import 'gmail_integration_service.dart';
 import 'license_service.dart';
 import 'low_stock_notification_service.dart';
 import 'models.dart';
@@ -50,6 +51,7 @@ class AppController extends ChangeNotifier {
     required this.lowStockNotifications,
     required this.billingModes,
     required this.onlineBilling,
+    required this.gmailIntegration,
     required this.billingMode,
     required this.session,
     required this.locked,
@@ -63,10 +65,11 @@ class AppController extends ChangeNotifier {
     required this.lowStockNotifications,
     required this.billingModes,
     required this.onlineBilling,
+    GmailIntegrationService? gmailIntegration,
     required this.billingMode,
     required this.session,
     this.locked = false,
-  });
+  }) : gmailIntegration = gmailIntegration ?? GmailIntegrationService();
 
   final AppDatabase database;
   final LicenseService licenses;
@@ -74,8 +77,12 @@ class AppController extends ChangeNotifier {
   final LowStockNotificationService lowStockNotifications;
   final BillingModeService billingModes;
   final OnlineBillingService onlineBilling;
+  final GmailIntegrationService gmailIntegration;
   BillingMode billingMode;
   OnlineBillingStatus? onlineStatus;
+  GmailConnectionStatus? gmailStatus;
+  bool syncingGmail = false;
+  DateTime? _lastGmailAutoSyncAttempt;
   LicenseSession? session;
   bool locked;
   int dataRevision = 0;
@@ -88,6 +95,7 @@ class AppController extends ChangeNotifier {
     final lowStockNotifications = LowStockNotificationService();
     const billingModes = BillingModeService();
     final onlineBilling = OnlineBillingService();
+    final gmailIntegration = GmailIntegrationService();
     final session = await licenses.readActiveSession();
     final savedBillingMode = await billingModes.read();
     final billingMode =
@@ -105,12 +113,16 @@ class AppController extends ChangeNotifier {
       lowStockNotifications: lowStockNotifications,
       billingModes: billingModes,
       onlineBilling: onlineBilling,
+      gmailIntegration: gmailIntegration,
       billingMode: billingMode,
       session: session,
       locked: session?.isActive == true && await security.enabled,
     );
     controller._scheduleLicenseExpiry();
     unawaited(controller.checkLowStock());
+    if (controller.isOnline) {
+      unawaited(controller.syncGmailInBackground());
+    }
     return controller;
   }
 
@@ -201,6 +213,11 @@ class AppController extends ChangeNotifier {
     }
     await billingModes.save(mode);
     billingMode = mode;
+    if (mode == BillingMode.offline) {
+      gmailStatus = null;
+    } else {
+      unawaited(syncGmailInBackground(force: true));
+    }
     dataRevision++;
     notifyListeners();
     unawaited(checkLowStock());
@@ -296,6 +313,165 @@ class AppController extends ChangeNotifier {
           .firstOrNull;
     }
     return database.productByBarcode(clean);
+  }
+
+  Future<GmailConnectionStatus?> refreshGmailStatus() async {
+    if (!isOnline) return null;
+    final current = session;
+    if (current == null || !current.isActive) return null;
+    final status = await gmailIntegration.status(current.token);
+    gmailStatus = status;
+    notifyListeners();
+    return status;
+  }
+
+  Future<GmailOrdersSyncResult> syncGmailOrders() async {
+    if (!isOnline) {
+      throw Exception(
+        'Gmail & Swiggy/Zomato order sync is available only in Online Mode.',
+      );
+    }
+    final current = session;
+    if (current == null || !current.isActive) {
+      throw Exception('Activate your license before syncing Gmail orders.');
+    }
+    syncingGmail = true;
+    notifyListeners();
+    try {
+      final result = await gmailIntegration.fetchOrders(current.token);
+      if (result.syncedInvoices.isNotEmpty) {
+        await database.upsertSyncedDeliveryInvoices(result.syncedInvoices);
+      }
+      gmailStatus = GmailConnectionStatus(
+        configured: true,
+        connected: true,
+        email: result.email,
+        status: 'CONNECTED',
+        lastSyncedAt: result.syncedAt ?? DateTime.now(),
+        lastError: '',
+        connectedBySource: gmailStatus?.connectedBySource ?? 'MOBILE',
+      );
+      markDataChanged();
+      return result;
+    } finally {
+      syncingGmail = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> syncGmailInBackground({bool force = false}) async {
+    final current = session;
+    if (!isOnline || current == null || !current.isActive || syncingGmail) {
+      return;
+    }
+    final now = DateTime.now();
+    if (!force &&
+        _lastGmailAutoSyncAttempt != null &&
+        now.difference(_lastGmailAutoSyncAttempt!) <
+            const Duration(minutes: 2)) {
+      return;
+    }
+    _lastGmailAutoSyncAttempt = now;
+    try {
+      final status = gmailStatus ?? await gmailIntegration.status(current.token);
+      gmailStatus = status;
+      if (!status.connected) {
+        notifyListeners();
+        return;
+      }
+      if (!force &&
+          status.lastSyncedAt != null &&
+          now.difference(status.lastSyncedAt!) < const Duration(minutes: 2)) {
+        notifyListeners();
+        return;
+      }
+      final result = await gmailIntegration.fetchOrders(current.token);
+      if (result.syncedInvoices.isNotEmpty) {
+        final added = await database.upsertSyncedDeliveryInvoices(
+          result.syncedInvoices,
+        );
+        if (added > 0) {
+          markDataChanged();
+        }
+      }
+      gmailStatus = GmailConnectionStatus(
+        configured: true,
+        connected: true,
+        email: result.email,
+        status: 'CONNECTED',
+        lastSyncedAt: result.syncedAt ?? DateTime.now(),
+        lastError: '',
+        connectedBySource: status.connectedBySource,
+      );
+      notifyListeners();
+    } catch (_) {
+      // Background Gmail sync must never disrupt offline billing or startup.
+    }
+  }
+
+  Future<DashboardStats> dashboardStats() async {
+    if (!isOnline) {
+      return database.dashboard();
+    }
+    try {
+      final list = await onlineBilling.invoices(session!.token);
+      final prods = await onlineBilling.products(session!.token);
+      final threshold = onlineStatus?.lowStockThreshold ?? 5;
+      final today = DateTime.now();
+      final start = DateTime(today.year, today.month, today.day);
+      var todaySales = 0;
+      var totalSales = 0;
+      var directSales = 0;
+      var swiggySales = 0;
+      var zomatoSales = 0;
+      var directCount = 0;
+      var swiggyCount = 0;
+      var zomatoCount = 0;
+      for (final inv in list) {
+        if (inv.status == 'CANCELLED') continue;
+        totalSales += inv.totalInPaise;
+        if (!inv.issuedAt.toLocal().isBefore(start)) {
+          todaySales += inv.totalInPaise;
+        }
+        if (inv.externalSource == 'SWIGGY') {
+          swiggySales += inv.totalInPaise;
+          swiggyCount++;
+        } else if (inv.externalSource == 'ZOMATO') {
+          zomatoSales += inv.totalInPaise;
+          zomatoCount++;
+        } else {
+          directSales += inv.totalInPaise;
+          directCount++;
+        }
+      }
+      return DashboardStats(
+        todaySales: todaySales,
+        totalSales: totalSales,
+        invoiceCount: list.length,
+        productCount: prods.where((p) => p.active).length,
+        lowStockCount:
+            prods.where((p) => p.active && p.stockQuantity <= threshold).length,
+        directSales: directSales,
+        swiggySales: swiggySales,
+        zomatoSales: zomatoSales,
+        directCount: directCount,
+        swiggyCount: swiggyCount,
+        zomatoCount: zomatoCount,
+      );
+    } catch (_) {
+      return database.dashboard();
+    }
+  }
+
+  Future<SalesReport> salesReport(DateTime from, DateTime to) async {
+    if (isOnline) {
+      try {
+        return await onlineBilling.salesReport(session!.token, from, to);
+      } catch (_) {
+        return database.salesReport(from, to);
+      }
+    }
+    return database.salesReport(from, to);
   }
 
   Future<List<InvoiceSummary>> invoices() async {

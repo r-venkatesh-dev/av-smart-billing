@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Mail, RefreshCw, ShoppingBag, Unlink } from "lucide-react";
 import type { GmailConnectionSummary } from "@/lib/gmail-oauth";
 import type { GmailDeliveryOrderPreview } from "@/lib/gmail-orders";
@@ -16,6 +18,7 @@ export function GmailIntegrationCard({
   oauthConfigured,
   initialBanner = null,
 }: Props) {
+  const router = useRouter();
   const [connection, setConnection] = useState<GmailConnectionSummary>(initialConnection);
   const [banner, setBanner] = useState<{ ok: boolean; message: string } | null>(initialBanner);
   const [syncing, setSyncing] = useState(false);
@@ -43,6 +46,7 @@ export function GmailIntegrationCard({
       const data = (await res.json().catch(() => null)) as {
         ok?: boolean;
         message?: string;
+        importedCount?: number;
         orders?: GmailDeliveryOrderPreview[];
         syncedAt?: string;
       } | null;
@@ -55,6 +59,7 @@ export function GmailIntegrationCard({
         return;
       }
       const fetched = data.orders ?? [];
+      const imported = data.importedCount ?? 0;
       setOrders(fetched);
       setConnection((prev) => ({
         ...prev,
@@ -66,9 +71,14 @@ export function GmailIntegrationCard({
       setBanner({
         ok: true,
         message: fetched.length
-          ? `Found ${fetched.length} Swiggy / Zomato order email${fetched.length === 1 ? "" : "s"}.`
+          ? `Found ${fetched.length} Swiggy / Zomato order email${fetched.length === 1 ? "" : "s"}${
+              imported > 0
+                ? ` and automatically added ${imported} new invoice${imported === 1 ? "" : "s"} to Invoices, Dashboard, and Reports.`
+                : " (all already synced to Invoices & Reports)."
+            }`
           : "Gmail synced successfully. No recent Swiggy or Zomato order emails were found.",
       });
+      router.refresh();
     } catch {
       setBanner({ ok: false, message: "Network error while syncing Gmail orders." });
     } finally {
@@ -287,11 +297,21 @@ export function GmailIntegrationCard({
 
       {orders !== null ? (
         <div className="mt-6 border-t border-[#eaecf0] pt-5">
-          <div className="mb-3 flex items-center gap-2">
-            <ShoppingBag size={17} className="text-[#057c73]" />
-            <h3 className="text-sm font-bold uppercase tracking-[.08em] text-[#172034]">
-              Recent Swiggy &amp; Zomato order emails ({orders.length})
-            </h3>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <ShoppingBag size={17} className="text-[#057c73]" />
+              <h3 className="text-sm font-bold uppercase tracking-[.08em] text-[#172034]">
+                Recent Swiggy &amp; Zomato order emails ({orders.length})
+              </h3>
+            </div>
+            <div className="flex items-center gap-3 text-xs font-bold">
+              <Link href="/billing/invoices" className="text-[#057c73] hover:underline">
+                Open Invoices →
+              </Link>
+              <Link href="/billing/reports" className="text-[#5b4df5] hover:underline">
+                Open Reports →
+              </Link>
+            </div>
           </div>
           {orders.length === 0 ? (
             <p className="rounded-xl border border-[#eaecf0] bg-[#f8fafc] p-4 text-sm text-[#667085]">
@@ -317,6 +337,14 @@ export function GmailIntegrationCard({
                           Order #{order.orderId}
                         </span>
                       ) : null}
+                      {order.invoiceNumber && order.invoiceId ? (
+                        <Link
+                          href={`/billing/invoices/${order.invoiceId}`}
+                          className="font-mono text-xs font-semibold text-[#057c73] hover:underline"
+                        >
+                          {order.invoiceNumber}
+                        </Link>
+                      ) : null}
                       <span className="text-xs text-[#667085]">
                         {new Date(order.receivedAt).toLocaleString("en-IN")}
                       </span>
@@ -334,6 +362,14 @@ export function GmailIntegrationCard({
                     <p className="text-sm font-bold text-[#057c73]">
                       {order.totalFormatted ?? "Amount not detected"}
                     </p>
+                    {order.invoiceId ? (
+                      <Link
+                        href={`/billing/invoices/${order.invoiceId}`}
+                        className="mt-1 inline-block text-[11px] font-semibold text-[#057c73] hover:underline"
+                      >
+                        View invoice
+                      </Link>
+                    ) : null}
                   </div>
                 </div>
               ))}

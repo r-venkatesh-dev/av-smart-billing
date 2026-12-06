@@ -19,7 +19,7 @@ class AppDatabase {
     final database = await selectedFactory.openDatabase(
       filePath ?? path.join(root, 'av-smartbilling-mobile.sqlite'),
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onCreate: (db, _) async {
           await db.execute(
             '''create table business(id text primary key, company_name text not null, phone text not null default '', address text not null default '', gstin text not null default '', state_code text not null default '', invoice_prefix text not null default 'INV', next_invoice_number integer not null default 1, invoice_footer text not null default '', payment_qr_path text not null default '', low_stock_threshold real not null default 5)''',
@@ -31,14 +31,17 @@ class AppDatabase {
             '''create table customers(id text primary key, name text not null, phone text not null default '', address text not null default '', gstin text, created_at text not null, updated_at text not null)''',
           );
           await db.execute(
-            '''create table invoices(id text primary key, invoice_number text not null unique, customer_id text references customers(id), customer_name text not null, customer_phone text not null default '', customer_address text not null default '', customer_gstin text, issued_at text not null, status text not null, subtotal_in_paise integer not null, discount_in_paise integer not null, line_discount_in_paise integer not null default 0, overall_discount_percent real not null default 0, overall_discount_in_paise integer not null default 0, tax_in_paise integer not null, total_in_paise integer not null, payment_method text not null, created_at text not null)''',
+            '''create table invoices(id text primary key, invoice_number text not null unique, customer_id text references customers(id), customer_name text not null, customer_phone text not null default '', customer_address text not null default '', customer_gstin text, issued_at text not null, status text not null, subtotal_in_paise integer not null, discount_in_paise integer not null, line_discount_in_paise integer not null default 0, overall_discount_percent real not null default 0, overall_discount_in_paise integer not null default 0, tax_in_paise integer not null, total_in_paise integer not null, payment_method text not null, external_source text not null default 'POS', external_message_id text, external_order_id text, created_at text not null)''',
           );
           await db.execute(
-            '''create table invoice_items(id text primary key, invoice_id text not null references invoices(id) on delete cascade, product_id text not null references products(id), description text not null, sku text not null, unit text not null, quantity real not null, unit_price_in_paise integer not null, tax_rate_basis_points integer not null, discount_percent real not null default 0, discount_in_paise integer not null, taxable_in_paise integer not null, tax_in_paise integer not null)''',
+            '''create table invoice_items(id text primary key, invoice_id text not null references invoices(id) on delete cascade, product_id text references products(id), description text not null, sku text not null, unit text not null, quantity real not null, unit_price_in_paise integer not null, tax_rate_basis_points integer not null, discount_percent real not null default 0, discount_in_paise integer not null, taxable_in_paise integer not null, tax_in_paise integer not null)''',
           );
           await _createHeldBillTables(db);
           await db.execute(
             'create index invoices_issued_idx on invoices(issued_at desc)',
+          );
+          await db.execute(
+            'create unique index invoices_external_message_idx on invoices(external_message_id) where external_message_id is not null',
           );
           await db.insert('business', {
             'id': 'local-business',
@@ -72,6 +75,30 @@ class AppDatabase {
               'alter table invoice_items add column discount_percent real not null default 0',
             );
             await _createHeldBillTables(db);
+          }
+          if (oldVersion < 3) {
+            await db.execute(
+              "alter table invoices add column external_source text not null default 'POS'",
+            );
+            await db.execute(
+              'alter table invoices add column external_message_id text',
+            );
+            await db.execute(
+              'alter table invoices add column external_order_id text',
+            );
+            await db.execute(
+              'create unique index if not exists invoices_external_message_idx on invoices(external_message_id) where external_message_id is not null',
+            );
+            await db.execute(
+              '''create table invoice_items_v3(id text primary key, invoice_id text not null references invoices(id) on delete cascade, product_id text references products(id), description text not null, sku text not null, unit text not null, quantity real not null, unit_price_in_paise integer not null, tax_rate_basis_points integer not null, discount_percent real not null default 0, discount_in_paise integer not null, taxable_in_paise integer not null, tax_in_paise integer not null)''',
+            );
+            await db.execute(
+              '''insert into invoice_items_v3(id, invoice_id, product_id, description, sku, unit, quantity, unit_price_in_paise, tax_rate_basis_points, discount_percent, discount_in_paise, taxable_in_paise, tax_in_paise) select id, invoice_id, product_id, description, sku, unit, quantity, unit_price_in_paise, tax_rate_basis_points, discount_percent, discount_in_paise, taxable_in_paise, tax_in_paise from invoice_items''',
+            );
+            await db.execute('drop table invoice_items');
+            await db.execute(
+              'alter table invoice_items_v3 rename to invoice_items',
+            );
           }
         },
       ),
@@ -283,10 +310,12 @@ class AppDatabase {
     );
     final timestamp = DateTime.now().toUtc().toIso8601String();
     for (final item in items) {
-      await txn.rawUpdate(
-        'update products set stock_quantity=stock_quantity+?, updated_at=? where id=?',
-        [item['quantity'], timestamp, item['product_id']],
-      );
+      if (item['product_id'] != null) {
+        await txn.rawUpdate(
+          'update products set stock_quantity=stock_quantity+?, updated_at=? where id=?',
+          [item['quantity'], timestamp, item['product_id']],
+        );
+      }
     }
     await txn.delete('invoices', where: 'id=?', whereArgs: [id]);
   });
@@ -401,13 +430,15 @@ class AppDatabase {
       today.day,
     ).toUtc().toIso8601String();
     final todayRow = await db.rawQuery(
-      'select coalesce(sum(total_in_paise),0) value from invoices where issued_at>=?',
+      "select coalesce(sum(total_in_paise),0) value from invoices where issued_at>=? and external_source not in ('SWIGGY', 'ZOMATO')",
       [start],
     );
     final totalRow = await db.rawQuery(
-      'select coalesce(sum(total_in_paise),0) value from invoices',
+      "select coalesce(sum(total_in_paise),0) value from invoices where external_source not in ('SWIGGY', 'ZOMATO')",
     );
-    final invoiceRow = await db.rawQuery('select count(*) value from invoices');
+    final invoiceRow = await db.rawQuery(
+      "select count(*) value from invoices where external_source not in ('SWIGGY', 'ZOMATO')",
+    );
     final productRow = await db.rawQuery(
       'select count(*) value from products where active=1',
     );
@@ -418,17 +449,130 @@ class AppDatabase {
       'select count(*) value from products where active=1 and stock_quantity<=?',
       [lowStockThreshold],
     );
+    final channelRows = await db.rawQuery(
+      "select external_source, count(*) cnt, coalesce(sum(total_in_paise),0) total from invoices group by external_source",
+    );
+    var directSales = 0;
+    var directCount = 0;
+    var swiggySales = 0;
+    var swiggyCount = 0;
+    var zomatoSales = 0;
+    var zomatoCount = 0;
+    for (final row in channelRows) {
+      final src = ((row['external_source'] as String?) ?? 'POS').toUpperCase();
+      final cnt = (row['cnt'] as num).toInt();
+      final tot = (row['total'] as num).toInt();
+      if (src == 'SWIGGY') {
+        swiggySales += tot;
+        swiggyCount += cnt;
+      } else if (src == 'ZOMATO') {
+        zomatoSales += tot;
+        zomatoCount += cnt;
+      } else {
+        directSales += tot;
+        directCount += cnt;
+      }
+    }
     return DashboardStats(
       todaySales: (todayRow.single['value'] as num).toInt(),
       totalSales: (totalRow.single['value'] as num).toInt(),
       invoiceCount: (invoiceRow.single['value'] as num).toInt(),
       productCount: (productRow.single['value'] as num).toInt(),
       lowStockCount: (lowRow.single['value'] as num).toInt(),
+      directSales: directSales,
+      swiggySales: swiggySales,
+      zomatoSales: zomatoSales,
+      directCount: directCount,
+      swiggyCount: swiggyCount,
+      zomatoCount: zomatoCount,
     );
   }
 
+  Future<int> upsertSyncedDeliveryInvoices(
+    List<Map<String, dynamic>> syncedInvoices,
+  ) => db.transaction((txn) async {
+    var inserted = 0;
+    for (final inv in syncedInvoices) {
+      final messageId = inv['externalMessageId'] as String?;
+      final invoiceId = inv['id'] as String?;
+      if (messageId == null || invoiceId == null) continue;
+
+      final existing = await txn.query(
+        'invoices',
+        columns: ['id'],
+        where: 'external_message_id=? or id=?',
+        whereArgs: [messageId, invoiceId],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) continue;
+
+      final source = (inv['externalSource'] as String?) ?? 'SWIGGY';
+      final rawNumber = (inv['invoiceNumber'] as String?) ?? invoiceId;
+      var invoiceNumber = rawNumber;
+      final numberConflict = await txn.query(
+        'invoices',
+        columns: ['id'],
+        where: 'invoice_number=?',
+        whereArgs: [invoiceNumber],
+        limit: 1,
+      );
+      if (numberConflict.isNotEmpty) {
+        invoiceNumber = '$rawNumber-${invoiceId.substring(0, 4).toUpperCase()}';
+      }
+
+      await txn.insert('invoices', {
+        'id': invoiceId,
+        'invoice_number': invoiceNumber,
+        'customer_id': null,
+        'customer_name': (inv['customerName'] as String?) ?? '$source Order',
+        'customer_phone': '',
+        'customer_address': '',
+        'customer_gstin': null,
+        'issued_at':
+            (inv['issuedAt'] as String?) ?? DateTime.now().toUtc().toIso8601String(),
+        'status': (inv['status'] as String?) ?? 'PAID',
+        'subtotal_in_paise': (inv['subtotalInPaise'] as num?)?.toInt() ?? 0,
+        'discount_in_paise': (inv['discountInPaise'] as num?)?.toInt() ?? 0,
+        'line_discount_in_paise': (inv['discountInPaise'] as num?)?.toInt() ?? 0,
+        'overall_discount_percent': 0,
+        'overall_discount_in_paise': 0,
+        'tax_in_paise': (inv['taxInPaise'] as num?)?.toInt() ?? 0,
+        'total_in_paise': (inv['totalInPaise'] as num?)?.toInt() ?? 0,
+        'payment_method': (inv['paymentMethod'] as String?) ?? 'OTHER',
+        'external_source': source,
+        'external_message_id': messageId,
+        'external_order_id': inv['externalOrderId'] as String?,
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+      });
+
+      final items = (inv['items'] as List<dynamic>?) ?? const [];
+      for (final rawItem in items) {
+        final item = rawItem as Map<String, dynamic>;
+        await txn.insert('invoice_items', {
+          'id': const Uuid().v4(),
+          'invoice_id': invoiceId,
+          'product_id': null,
+          'description': (item['description'] as String?) ?? '$source Order',
+          'sku': (item['sku'] as String?) ?? source,
+          'unit': (item['unit'] as String?) ?? 'item',
+          'quantity': (item['quantity'] as num?)?.toDouble() ?? 1,
+          'unit_price_in_paise':
+              (item['unitPriceInPaise'] as num?)?.toInt() ?? 0,
+          'tax_rate_basis_points': 0,
+          'discount_percent': 0,
+          'discount_in_paise': 0,
+          'taxable_in_paise': (item['taxableInPaise'] as num?)?.toInt() ?? 0,
+          'tax_in_paise': (item['taxInPaise'] as num?)?.toInt() ?? 0,
+        });
+      }
+      inserted++;
+    }
+    return inserted;
+  });
+
   Future<List<InvoiceSummary>> invoices() async => (await db.query(
     'invoices',
+    where: "external_source not in ('SWIGGY', 'ZOMATO')",
     orderBy: 'issued_at desc',
   )).map(InvoiceSummary.fromMap).toList();
 
@@ -441,7 +585,8 @@ class AppDatabase {
     ).add(const Duration(days: 1));
     final rows = await db.query(
       'invoices',
-      where: 'issued_at>=? and issued_at<?',
+      where:
+          "issued_at>=? and issued_at<? and external_source not in ('SWIGGY', 'ZOMATO')",
       whereArgs: [
         start.toUtc().toIso8601String(),
         end.toUtc().toIso8601String(),
@@ -463,6 +608,8 @@ class AppDatabase {
               discountInPaise: row['discount_in_paise'] as int,
               taxInPaise: row['tax_in_paise'] as int,
               totalInPaise: row['total_in_paise'] as int,
+              externalSource: (row['external_source'] as String?) ?? 'POS',
+              externalOrderId: row['external_order_id'] as String?,
             ),
           )
           .toList(),

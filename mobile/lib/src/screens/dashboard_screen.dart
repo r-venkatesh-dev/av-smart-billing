@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../models.dart';
 import '../ui_helpers.dart';
 import 'invoices_screen.dart';
+import 'settings_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
@@ -31,6 +34,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     data = _load();
+    if (widget.controller.isOnline) {
+      unawaited(widget.controller.syncGmailInBackground());
+    }
   }
 
   @override
@@ -40,14 +46,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<_DashboardData> _load() async => _DashboardData(
-    stats: await widget.controller.database.dashboard(),
-    invoices: await widget.controller.database.invoices(),
+    stats: await widget.controller.dashboardStats(),
+    invoices: await widget.controller.invoices(),
   );
 
   Future<void> _refresh() async {
+    await widget.controller.syncGmailInBackground(force: true);
     final next = _load();
-    setState(() => data = next);
+    if (mounted) setState(() => data = next);
     await next;
+  }
+
+  Future<void> _syncGmailNow() async {
+    try {
+      final result = await widget.controller.syncGmailOrders();
+      await _refresh();
+      if (!mounted) return;
+      final msg = result.importedCount > 0
+          ? 'Imported ${result.importedCount} new order${result.importedCount == 1 ? '' : 's'} into Invoices & Reports.'
+          : 'Synced ${result.orders.length} Gmail order${result.orders.length == 1 ? '' : 's'} (up to date).';
+      showMessage(context, msg);
+    } catch (error) {
+      if (mounted) showMessage(context, errorMessage(error), error: true);
+    }
   }
 
   @override
@@ -213,6 +234,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ],
               ),
+              if (widget.controller.isOnline) ...[
+                const SizedBox(height: 16),
+                _buildDeliveryChannelsCard(value),
+              ],
               const SizedBox(height: 16),
               Card(
                 shape: RoundedRectangleBorder(
@@ -273,11 +298,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 size: 22,
                               ),
                             ),
-                            title: Text(
-                              recentInvoices[index].invoiceNumber,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                              ),
+                            title: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    recentInvoices[index].invoiceNumber,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                if (widget.controller.isOnline &&
+                                    (recentInvoices[index].externalSource ==
+                                            'SWIGGY' ||
+                                        recentInvoices[index].externalSource ==
+                                            'ZOMATO')) ...[
+                                  const SizedBox(width: 6),
+                                  _ChannelBadge(
+                                    source:
+                                        recentInvoices[index].externalSource,
+                                  ),
+                                ],
+                              ],
                             ),
                             subtitle: Text(recentInvoices[index].customerName),
                             trailing: Row(
@@ -314,6 +357,172 @@ class _DashboardScreenState extends State<DashboardScreen> {
       },
     ),
   );
+
+  Widget _buildDeliveryChannelsCard(DashboardStats value) {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final gmail = widget.controller.gmailStatus;
+        final isConnected = gmail?.connected == true;
+        final isSyncing = widget.controller.syncingGmail;
+        final totalRevenue =
+            value.directSales + value.swiggySales + value.zomatoSales;
+
+        return Card(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xffe0e5e3)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: const Color(0xffe6f4f2),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.delivery_dining_rounded,
+                        color: Color(0xff004d40),
+                        size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'CHANNELS & GMAIL SYNC',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              letterSpacing: 0.6,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xff004d40),
+                            ),
+                          ),
+                          Text(
+                            isConnected
+                                ? gmail!.email ?? 'Gmail linked'
+                                : 'Connect Gmail for Swiggy & Zomato',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xff64748b),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (isConnected)
+                      FilledButton.icon(
+                        onPressed: isSyncing ? null : _syncGmailNow,
+                        icon: isSyncing
+                            ? const SizedBox.square(
+                                dimension: 13,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.sync_rounded, size: 15),
+                        label: Text(isSyncing ? 'Syncing' : 'Sync'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xff004d40),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          minimumSize: Size.zero,
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      )
+                    else
+                      OutlinedButton(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                SettingsScreen(controller: widget.controller),
+                          ),
+                        ).then((_) => _refresh()),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xff004d40),
+                          side: const BorderSide(color: Color(0xff004d40)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          minimumSize: Size.zero,
+                          textStyle: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        child: const Text('Connect'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _ChannelTile(
+                        label: 'Direct / POS',
+                        count: value.directCount,
+                        amount: value.directSales,
+                        totalRevenue: totalRevenue,
+                        accent: const Color(0xff057c73),
+                        bg: const Color(0xffe6f4f2),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _ChannelTile(
+                        label: 'Swiggy',
+                        count: value.swiggyCount,
+                        amount: value.swiggySales,
+                        totalRevenue: totalRevenue,
+                        accent: const Color(0xffc2410c),
+                        bg: const Color(0xffffedd5),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _ChannelTile(
+                        label: 'Zomato',
+                        count: value.zomatoCount,
+                        amount: value.zomatoSales,
+                        totalRevenue: totalRevenue,
+                        accent: const Color(0xffbe123c),
+                        bg: const Color(0xffffe4e6),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _DashboardData {
@@ -393,4 +602,109 @@ class _StatCard extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _ChannelBadge extends StatelessWidget {
+  const _ChannelBadge({required this.source});
+  final String source;
+
+  @override
+  Widget build(BuildContext context) {
+    final isSwiggy = source == 'SWIGGY';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: isSwiggy ? const Color(0xffffedd5) : const Color(0xffffe4e6),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        source,
+        style: TextStyle(
+          fontSize: 9.5,
+          fontWeight: FontWeight.w800,
+          color: isSwiggy ? const Color(0xffc2410c) : const Color(0xffbe123c),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChannelTile extends StatelessWidget {
+  const _ChannelTile({
+    required this.label,
+    required this.count,
+    required this.amount,
+    required this.totalRevenue,
+    required this.accent,
+    required this.bg,
+  });
+  final String label;
+  final int count;
+  final int amount;
+  final int totalRevenue;
+  final Color accent;
+  final Color bg;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = totalRevenue > 0 ? (amount / totalRevenue).clamp(0.0, 1.0) : 0.0;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xfff8fafc),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xffe2e8f0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w800,
+                color: accent,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              money(amount),
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: Color(0xff0f172a),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: pct,
+              minHeight: 4,
+              backgroundColor: const Color(0xffe2e8f0),
+              valueColor: AlwaysStoppedAnimation<Color>(accent),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '$count ${count == 1 ? 'bill' : 'bills'}',
+            style: const TextStyle(fontSize: 10, color: Color(0xff64748b)),
+          ),
+        ],
+      ),
+    );
+  }
 }

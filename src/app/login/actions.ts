@@ -1,6 +1,8 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { LICENSE_COOKIE } from "@/lib/billing-access";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { loginSchema, safeRedirectPath } from "@/lib/validation/auth";
 
@@ -50,5 +52,10 @@ export async function login(_state: LoginState, formData: FormData): Promise<Log
 export async function logout() {
   const supabase = await createSupabaseServerClient();
   await supabase.auth.signOut();
+  redirect("/admin-login");
+}
+
+export async function logoutClient() {
+  (await cookies()).delete(LICENSE_COOKIE);
   redirect("/login");
 }

@@ -85,12 +85,16 @@ class GmailOrdersSyncResult {
   const GmailOrdersSyncResult({
     required this.email,
     required this.syncedAt,
+    required this.importedCount,
     required this.orders,
+    this.syncedInvoices = const [],
   });
 
   final String email;
   final DateTime? syncedAt;
+  final int importedCount;
   final List<GmailDeliveryOrderPreview> orders;
+  final List<Map<String, dynamic>> syncedInvoices;
 }
 
 class GmailIntegrationService {
@@ -135,13 +139,19 @@ class GmailIntegrationService {
   Future<GmailOrdersSyncResult> fetchOrders(String token) async {
     final payload = await _request('GET', '/api/mobile/gmail/orders', token);
     final rawOrders = (payload['orders'] as List<dynamic>?) ?? const [];
+    final rawInvoices =
+        (payload['syncedInvoices'] as List<dynamic>?) ?? const [];
     final syncedRaw = payload['syncedAt'] as String?;
     return GmailOrdersSyncResult(
       email: (payload['email'] as String?) ?? '',
       syncedAt: syncedRaw != null ? DateTime.tryParse(syncedRaw) : null,
+      importedCount: (payload['importedCount'] as num?)?.toInt() ?? 0,
       orders: rawOrders
           .map((item) => item as Map<String, dynamic>)
           .map(GmailDeliveryOrderPreview.fromJson)
+          .toList(),
+      syncedInvoices: rawInvoices
+          .map((item) => Map<String, dynamic>.from(item as Map))
           .toList(),
     );
   }

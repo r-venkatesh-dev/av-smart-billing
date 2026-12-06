@@ -192,7 +192,7 @@ export async function GET(request: Request) {
     if (resource === "invoices") {
       const result = await supabase
         .from("billing_invoices")
-        .select("id, invoice_number, customer_name, issued_at, total_in_paise, status")
+        .select("id, invoice_number, customer_name, issued_at, total_in_paise, status, external_source, external_order_id")
         .eq("business_id", business.id)
         .order("issued_at", { ascending: false })
         .limit(100);
@@ -207,7 +207,62 @@ export async function GET(request: Request) {
             issuedAt: row.issued_at,
             totalInPaise: Number(row.total_in_paise),
             status: row.status,
+            externalSource: row.external_source ?? "DIRECT",
+            externalOrderId: row.external_order_id ?? null,
           })),
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    if (resource === "report") {
+      const fromParam = url.searchParams.get("from");
+      const toParam = url.searchParams.get("to");
+      const fromDate = fromParam ? new Date(fromParam) : new Date(Date.now() - 29 * 86_400_000);
+      const toDate = toParam ? new Date(toParam) : new Date();
+      if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+        return failure("Invalid report date range.", 400);
+      }
+
+      const result = await supabase
+        .from("billing_invoices")
+        .select(
+          "id, invoice_number, customer_name, issued_at, status, subtotal_in_paise, discount_in_paise, tax_in_paise, total_in_paise, external_source, external_order_id, billing_payments(method)",
+        )
+        .eq("business_id", business.id)
+        .gte("issued_at", fromDate.toISOString())
+        .lte("issued_at", toDate.toISOString())
+        .order("issued_at", { ascending: false })
+        .limit(500);
+      if (result.error) throw new Error(result.error.message);
+
+      return Response.json(
+        {
+          ok: true,
+          invoices: (result.data ?? []).map((row) => {
+            const payments = Array.isArray(row.billing_payments)
+              ? row.billing_payments
+              : [];
+            const firstMethod =
+              payments.length > 0 && typeof payments[0]?.method === "string"
+                ? payments[0].method
+                : row.status === "PAID"
+                  ? "OTHER"
+                  : "CREDIT";
+            return {
+              id: row.id,
+              invoiceNumber: row.invoice_number,
+              customerName: row.customer_name ?? "Walk-in Customer",
+              issuedAt: row.issued_at,
+              status: row.status,
+              paymentMethod: firstMethod,
+              subtotalInPaise: Number(row.subtotal_in_paise),
+              discountInPaise: Number(row.discount_in_paise ?? 0),
+              taxInPaise: Number(row.tax_in_paise ?? 0),
+              totalInPaise: Number(row.total_in_paise),
+              externalSource: row.external_source ?? "DIRECT",
+              externalOrderId: row.external_order_id ?? null,
+            };
+          }),
         },
         { headers: { "Cache-Control": "no-store" } },
       );

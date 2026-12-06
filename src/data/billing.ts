@@ -139,7 +139,7 @@ export async function listBillingInvoices(limit?: number) {
   const supabase = await createBillingDataClient();
   let query = supabase
     .from("billing_invoices")
-    .select("id, invoice_number, customer_name, issued_at, due_at, status, subtotal_in_paise, tax_in_paise, total_in_paise, notes, billing_payments(amount_in_paise)")
+    .select("id, invoice_number, customer_name, issued_at, due_at, status, subtotal_in_paise, tax_in_paise, total_in_paise, notes, external_source, external_order_id, billing_payments(amount_in_paise)")
     .eq("business_id", business.id)
     .order("issued_at", { ascending: false });
   if (limit) query = query.limit(limit);
@@ -156,6 +156,8 @@ export async function listBillingInvoices(limit?: number) {
     totalInPaise: Number(row.total_in_paise),
     paidInPaise: (row.billing_payments ?? []).reduce((sum, payment) => sum + Number(payment.amount_in_paise), 0),
     notes: row.notes,
+    externalSource: ((row.external_source as string) || "DIRECT") as "DIRECT" | "SWIGGY" | "ZOMATO",
+    externalOrderId: (row.external_order_id as string | null) ?? null,
   }));
   return { business, invoices };
 }
@@ -269,7 +271,7 @@ export async function getBillingDashboard() {
   end.setDate(end.getDate() + 1);
 
   const [invoiceResult, customerResult, productResult] = await Promise.all([
-    supabase.from("billing_invoices").select("id, invoice_number, customer_name, issued_at, status, total_in_paise").eq("business_id", business.id).order("issued_at", { ascending: false }).limit(8),
+    supabase.from("billing_invoices").select("id, invoice_number, customer_name, issued_at, status, total_in_paise, external_source, external_order_id").eq("business_id", business.id).order("issued_at", { ascending: false }).limit(100),
     supabase.from("billing_customers").select("id", { count: "exact", head: true }).eq("business_id", business.id).eq("status", "ACTIVE"),
     supabase.from("billing_products").select("id, stock_quantity").eq("business_id", business.id).eq("status", "ACTIVE").lte("stock_quantity", business.lowStockThreshold),
   ]);
@@ -284,15 +286,38 @@ export async function getBillingDashboard() {
     status: row.status,
     totalInPaise: Number(row.total_in_paise),
     customerName: row.customer_name,
+    externalSource: ((row.external_source as string) || "DIRECT") as "DIRECT" | "SWIGGY" | "ZOMATO",
+    externalOrderId: (row.external_order_id as string | null) ?? null,
   }));
+  const activeInvoices = invoices.filter((invoice) => invoice.status !== "CANCELLED");
   const todaysInvoices = invoices.filter((invoice) => invoice.issuedAt >= start.toISOString() && invoice.issuedAt < end.toISOString());
+
+  const channels = {
+    direct: { count: 0, salesInPaise: 0 },
+    swiggy: { count: 0, salesInPaise: 0 },
+    zomato: { count: 0, salesInPaise: 0 },
+  };
+  for (const inv of activeInvoices) {
+    if (inv.externalSource === "SWIGGY") {
+      channels.swiggy.count++;
+      channels.swiggy.salesInPaise += inv.totalInPaise;
+    } else if (inv.externalSource === "ZOMATO") {
+      channels.zomato.count++;
+      channels.zomato.salesInPaise += inv.totalInPaise;
+    } else {
+      channels.direct.count++;
+      channels.direct.salesInPaise += inv.totalInPaise;
+    }
+  }
+
   return {
     business,
-    recentInvoices: invoices.slice(0, 5),
+    recentInvoices: invoices.slice(0, 6),
     todaysSalesInPaise: todaysInvoices.filter((invoice) => invoice.status !== "CANCELLED").reduce((sum, invoice) => sum + invoice.totalInPaise, 0),
     todaysInvoiceCount: todaysInvoices.length,
     customerCount: customerResult.count ?? 0,
     lowStockCount: productResult.data?.length ?? 0,
+    channels,
   };
 }
 
@@ -319,7 +344,7 @@ export async function getBillingReport(range?: { from: string; to: string }) {
   const toExclusive = range?.to ? new Date(`${range.to}T00:00:00+05:30`) : new Date();
   if (range?.to) toExclusive.setDate(toExclusive.getDate() + 1);
   const [invoiceResult, paymentResult] = await Promise.all([
-    supabase.from("billing_invoices").select("id, invoice_number, customer_name, issued_at, status, subtotal_in_paise, tax_in_paise, total_in_paise").eq("business_id", business.id).gte("issued_at", from.toISOString()).lt("issued_at", toExclusive.toISOString()).order("issued_at", { ascending: false }),
+    supabase.from("billing_invoices").select("id, invoice_number, customer_name, issued_at, status, subtotal_in_paise, tax_in_paise, total_in_paise, external_source, external_order_id").eq("business_id", business.id).gte("issued_at", from.toISOString()).lt("issued_at", toExclusive.toISOString()).order("issued_at", { ascending: false }),
     supabase.from("billing_payments").select("amount_in_paise, method, paid_at").eq("business_id", business.id).gte("paid_at", from.toISOString()).lt("paid_at", toExclusive.toISOString()),
   ]);
   if (invoiceResult.error) throw new Error(`Supabase query failed: ${invoiceResult.error.message}`);
@@ -333,12 +358,33 @@ export async function getBillingReport(range?: { from: string; to: string }) {
     subtotalInPaise: Number(row.subtotal_in_paise),
     taxInPaise: Number(row.tax_in_paise),
     totalInPaise: Number(row.total_in_paise),
+    externalSource: ((row.external_source as string) || "DIRECT") as "DIRECT" | "SWIGGY" | "ZOMATO",
+    externalOrderId: (row.external_order_id as string | null) ?? null,
   }));
   const payments = (paymentResult.data ?? []).map((row) => ({ amountInPaise: Number(row.amount_in_paise), method: row.method, paidAt: row.paid_at }));
   const paymentMethods = Array.from(payments.reduce((summary, payment) => {
     summary.set(payment.method, (summary.get(payment.method) ?? 0) + payment.amountInPaise);
     return summary;
   }, new Map<string, number>())).map(([method, amountInPaise]) => ({ method, amountInPaise }));
+
+  const channelMap = new Map<"DIRECT" | "SWIGGY" | "ZOMATO", { count: number; salesInPaise: number }>([
+    ["DIRECT", { count: 0, salesInPaise: 0 }],
+    ["SWIGGY", { count: 0, salesInPaise: 0 }],
+    ["ZOMATO", { count: 0, salesInPaise: 0 }],
+  ]);
+  for (const row of invoices) {
+    if (row.status === "CANCELLED") continue;
+    const entry = channelMap.get(row.externalSource) ?? { count: 0, salesInPaise: 0 };
+    entry.count += 1;
+    entry.salesInPaise += row.totalInPaise;
+    channelMap.set(row.externalSource, entry);
+  }
+  const channelBreakdown = Array.from(channelMap.entries()).map(([channel, stats]) => ({
+    channel,
+    count: stats.count,
+    salesInPaise: stats.salesInPaise,
+  }));
+
   return {
     business,
     invoiceCount: invoices.length,
@@ -347,6 +393,7 @@ export async function getBillingReport(range?: { from: string; to: string }) {
     paymentsInPaise: payments.reduce((sum, row) => sum + row.amountInPaise, 0),
     invoices,
     paymentMethods,
+    channelBreakdown,
   };
 }
 

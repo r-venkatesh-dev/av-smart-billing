@@ -33,7 +33,7 @@ export async function refreshSession(request: NextRequest) {
 
   const { data, error } = await supabase.auth.getClaims();
   if (error || !data?.claims?.sub) {
-    const loginUrl = new URL("/login", request.url);
+    const loginUrl = new URL("/admin-login", request.url);
     loginUrl.searchParams.set("reason", "session-required");
     loginUrl.searchParams.set("redirectTo", `${request.nextUrl.pathname}${request.nextUrl.search}`);
     return copySessionResponse(response, NextResponse.redirect(loginUrl));
