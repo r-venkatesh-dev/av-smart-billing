@@ -1,35 +1,46 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, KeyRound, LoaderCircle, RefreshCw } from "lucide-react";
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  KeyRound,
+  Loader2,
+  ShieldCheck,
+  WifiOff,
+} from "lucide-react";
+import { GoogleRegisterForm } from "@/components/google-register-form";
 
-type ActivationResponse = {
-  ok: boolean;
-  message?: string;
-  grant?: {
-    licenseId: string;
-    deviceId: string;
-    customerName: string;
-    planName: string;
-    expiresAt: string;
-    validationWindowDays: number;
-    maxDevices: number;
-  };
-  signed?: {
+interface ClientLoginFormProps {
+  nextPath?: string;
+  initialError?: string | null;
+  initialNotice?: string | null;
+  registration?: {
     token: string;
-    validUntil: string;
-    publicKey: string;
-    keyId: string;
-    issuer: string;
-  };
-};
+    email: string;
+    name: string;
+  } | null;
+}
 
-const storageKey = "av-smartbilling-local-activation";
+function getOrCreateWebDeviceFingerprint(): string {
+  const storageKey = "avsb_web_device_fingerprint_v1";
+  try {
+    const existing = window.localStorage.getItem(storageKey);
+    if (existing && existing.length >= 32) return existing;
+    const bytes = new Uint8Array(24);
+    window.crypto.getRandomValues(bytes);
+    const created = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    window.localStorage.setItem(storageKey, created);
+    return created;
+  } catch {
+    return "web-browser-fallback-fingerprint-0000000000";
+  }
+}
 
 function formatLicenseKeyInput(raw: string): string {
-  const clean = raw.toUpperCase().replaceAll(/[^A-Z0-9]/g, "").slice(0, 16);
+  const clean = raw.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 16);
   const groups: string[] = [];
   for (let i = 0; i < clean.length; i += 4) {
     groups.push(clean.slice(i, i + 4));
@@ -37,222 +48,254 @@ function formatLicenseKeyInput(raw: string): string {
   return groups.join("-");
 }
 
-async function browserDeviceIdentity() {
-  if (typeof window !== "undefined" && window.avSmartbillingDesktop) {
-    try {
-      return await window.avSmartbillingDesktop.getDeviceIdentity();
-    } catch {
-      // Fallback to browser device identity
-    }
-  }
-  const existing = localStorage.getItem("av-smartbilling-browser-device-id");
-  if (existing) return { fingerprint: existing, deviceName: "Web Billing Browser" };
-  const created = `${crypto.randomUUID()}-${crypto.randomUUID()}`;
-  localStorage.setItem("av-smartbilling-browser-device-id", created);
-  return { fingerprint: created, deviceName: "Web Billing Browser" };
-}
-
-function saveBrowserActivation(result: ActivationResponse, deviceFingerprint: string) {
-  if (!result.grant || !result.signed) return;
-  localStorage.setItem(
-    storageKey,
-    JSON.stringify({
-      deviceId: result.grant.deviceId,
-      deviceFingerprint,
-      token: result.signed.token,
-      validUntil: result.signed.validUntil,
-      publicKey: result.signed.publicKey,
-      keyId: result.signed.keyId,
-    }),
-  );
-}
-
-export function ClientLoginForm() {
+export function ClientLoginForm({
+  nextPath = "/billing/dashboard",
+  initialError = null,
+  initialNotice = null,
+  registration = null,
+}: ClientLoginFormProps) {
   const router = useRouter();
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [offlineModalOpen, setOfflineModalOpen] = useState(false);
+  const [showKeyFallback, setShowKeyFallback] = useState(false);
   const [licenseKey, setLicenseKey] = useState("");
-  const [maskedWarning, setMaskedWarning] = useState(false);
-  const [deviceName, setDeviceName] = useState("Web Billing Browser");
-  const [hasSavedSession, setHasSavedSession] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [error, setError] = useState<string | null>(initialError);
 
-  useEffect(() => {
-    let active = true;
-    browserDeviceIdentity().then((identity) => {
-      if (!active) return;
-      setDeviceName(identity.deviceName);
-      if (localStorage.getItem(storageKey)) {
-        setHasSavedSession(true);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+  async function handleGoogleContinue() {
+    if (googleBusy) return;
+    setError(null);
 
-  async function handleLicenseSignIn(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    const formRaw = String(new FormData(event.currentTarget).get("licenseKey") ?? "");
-    const rawValue = formRaw || licenseKey;
-    const formatted = formatLicenseKeyInput(rawValue);
-    const charCount = formatted.replaceAll("-", "").length;
-    if (!/^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3}$/.test(formatted)) {
-      setError(
-        maskedWarning || rawValue.includes("•")
-          ? "That is a masked license hint (••••). Reveal and copy the full 16-character key using the Eye icon in Admin → Licenses."
-          : `Enter the complete 16-character license key (currently ${charCount}/16 characters).`,
-      );
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setOfflineModalOpen(true);
       return;
     }
-    setPending(true);
-    setError(null);
+
+    setGoogleBusy(true);
     try {
-      const identity = await browserDeviceIdentity();
-      const response = await fetch("/api/license/activate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          licenseKey: formatted,
-          deviceName: deviceName.trim() || identity.deviceName,
-          deviceFingerprint: identity.fingerprint,
-        }),
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      await fetch("/api/auth/google/session?sessionId=ping", {
+        method: "GET",
+        cache: "no-store",
+        signal: controller.signal,
       });
-      const payload = (await response.json()) as ActivationResponse;
-      if (!payload.ok) {
-        setError(payload.message ?? "Unable to sign in with this license key.");
-        return;
-      }
-      saveBrowserActivation(payload, identity.fingerprint);
-      router.push("/billing/dashboard");
-      router.refresh();
+      clearTimeout(timeout);
+      const target = `/api/auth/google/connect?next=${encodeURIComponent(nextPath)}`;
+      window.location.assign(target);
     } catch {
-      setError("Unable to reach the sign-in server. Check your connection and try again.");
-    } finally {
-      setPending(false);
+      setOfflineModalOpen(true);
+      setGoogleBusy(false);
     }
   }
 
-  async function handleResumeSession() {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw || pending) return;
-    setPending(true);
+  async function handleLicenseSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
     setError(null);
+
+    const normalized = formatLicenseKeyInput(licenseKey);
+    if (normalized.replaceAll("-", "").length !== 16) {
+      setError("Enter the complete 16-character license key (XXXX-XXXX-XXXX-XXXX).");
+      return;
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setOfflineModalOpen(true);
+      return;
+    }
+
+    setKeyBusy(true);
     try {
-      const stored = JSON.parse(raw) as {
-        deviceId: string;
-        deviceFingerprint: string;
-      };
-      const response = await fetch("/api/license/validate", {
+      const res = await fetch("/api/license/activate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          deviceId: stored.deviceId,
-          deviceFingerprint: stored.deviceFingerprint,
+          licenseKey: normalized,
+          deviceFingerprint: getOrCreateWebDeviceFingerprint(),
+          deviceName: "Web Browser",
+          client: "DESKTOP",
         }),
       });
-      const payload = (await response.json()) as ActivationResponse;
-      if (!payload.ok) {
-        setError(payload.message ?? "Saved session expired. Enter your license key to sign in.");
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!res.ok) {
+        setError(data.error ?? data.message ?? "Invalid license key or device limit reached.");
+        setKeyBusy(false);
         return;
       }
-      saveBrowserActivation(payload, stored.deviceFingerprint);
-      router.push("/billing/dashboard");
+      router.replace(nextPath);
       router.refresh();
     } catch {
-      setError("Unable to validate your saved session.");
-    } finally {
-      setPending(false);
+      setOfflineModalOpen(true);
+      setKeyBusy(false);
     }
+  }
+
+  if (registration) {
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div>
+            <h1 className="text-base font-bold text-slate-900">Finish Store Setup</h1>
+            <p className="text-xs text-slate-500">One-time registration for your Free Starter store</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => router.replace("/login")}
+            className="text-xs font-semibold text-[#057c73] hover:underline"
+          >
+            Back
+          </button>
+        </div>
+        <GoogleRegisterForm
+          token={registration.token}
+          email={registration.email}
+          defaultName={registration.name}
+          mode="web"
+        />
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-3.5">
-      <form onSubmit={handleLicenseSignIn} className="space-y-3.5">
-        <label className="block">
-          <span className="mb-1.5 flex items-center justify-between text-xs font-semibold text-[#344054]">
-            <span>License key</span>
-            <span
-              className={`font-mono text-[10px] font-semibold ${licenseKey.replaceAll("-", "").length === 16
-                  ? "text-[#057c73]"
-                  : "text-[#98a2b3]"
-                }`}
-            >
-              {licenseKey.replaceAll("-", "").length}/16 chars
-            </span>
-          </span>
-          <div className="relative">
-            <KeyRound
-              size={15}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#057c73]"
-            />
-            <input
-              name="licenseKey"
-              required
-              value={licenseKey}
-              onChange={(event) => {
-                const raw = event.target.value;
-                setMaskedWarning(raw.includes("•") || raw.includes("*"));
-                setLicenseKey(formatLicenseKeyInput(raw));
-              }}
-              placeholder="XXXX-XXXX-XXXX-XXXX"
-              autoComplete="off"
-              spellCheck={false}
-              className="focus-ring h-11 w-full rounded-xl border border-[#d0d7de] bg-white pl-10 pr-3 font-mono text-sm font-semibold uppercase tracking-[.12em] text-[#172034] placeholder:font-normal placeholder:tracking-[.08em] placeholder:text-[#98a2b3]"
-            />
+    <>
+      <div className="space-y-4">
+        <div className="space-y-1 text-center">
+          <div className="mx-auto mb-2 inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-[#057c73]">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Start Free · Upgrade Anytime
           </div>
-        </label>
-
-        <label className="block">
-          <span className="mb-1.5 block text-xs font-semibold text-[#344054]">
-            Terminal / device name
-          </span>
-          <input
-            name="deviceName"
-            required
-            value={deviceName}
-            onChange={(event) => setDeviceName(event.target.value)}
-            className="focus-ring h-10 w-full rounded-xl border border-[#d0d7de] bg-white px-3 text-xs font-medium text-[#344054]"
-          />
-        </label>
-
-        {error ? (
-          <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-            {error}
+          <h1 className="text-lg font-bold tracking-tight text-slate-900">
+            Sign in to your Store
+          </h1>
+          <p className="text-xs text-slate-500">
+            Sign in with Gmail to get Free Starter automatically, or sync your active Paid Plan.
           </p>
-        ) : null}
+        </div>
 
-        <button
-          disabled={pending}
-          className="focus-ring flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#057c73] text-[11px] font-bold uppercase tracking-[.11em] text-white transition hover:bg-[#04665f] disabled:cursor-wait disabled:opacity-70"
-        >
-          {pending ? (
-            <LoaderCircle className="animate-spin" size={16} />
-          ) : (
-            <ArrowRight size={16} />
-          )}
-          {pending ? "Verifying key…" : "Sign in to Billing Desk"}
-        </button>
-      </form>
+        {initialNotice && !error && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            {initialNotice}
+          </div>
+        )}
 
-      {hasSavedSession ? (
+        {error && (
+          <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
         <button
           type="button"
-          disabled={pending}
-          onClick={handleResumeSession}
-          className="focus-ring flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#d9dde7] bg-[#f8fafc] text-[11px] font-bold uppercase tracking-[.08em] text-[#344054] transition hover:bg-[#eef2f6] disabled:opacity-60"
+          disabled={googleBusy}
+          onClick={() => void handleGoogleContinue()}
+          className="focus-ring inline-flex h-11 w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60"
         >
-          <RefreshCw size={14} />
-          Resume saved session
+          {googleBusy ? (
+            <>
+              <Loader2 className="mr-2.5 h-4 w-4 animate-spin text-[#057c73]" />
+              Opening Google Sign-In...
+            </>
+          ) : (
+            <>
+              <svg className="mr-2.5 h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97Z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                />
+              </svg>
+              Continue with Google
+            </>
+          )}
         </button>
-      ) : null}
 
-      <div className="flex items-center justify-between border-t border-[#eef0f4] pt-3.5 text-xs text-[#667085]">
-        <span>Don&apos;t have a license key?</span>
-        <Link href="/subscribe" className="font-bold text-[#057c73] hover:underline">
-          Get a key →
-        </Link>
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              setShowKeyFallback((v) => !v);
+              setError(null);
+            }}
+            className="flex w-full items-center justify-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-700"
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>Sign in with license key instead</span>
+            {showKeyFallback ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
+
+          {showKeyFallback && (
+            <form onSubmit={handleLicenseSubmit} className="mt-3 space-y-2.5 border-t border-slate-100 pt-3">
+              <div className="space-y-1">
+                <label htmlFor="license-key-input" className="block text-xs font-semibold text-slate-700">
+                  16-Character License Key
+                </label>
+                <input
+                  id="license-key-input"
+                  value={licenseKey}
+                  onChange={(e) => setLicenseKey(formatLicenseKeyInput(e.target.value))}
+                  placeholder="XXXX-XXXX-XXXX-XXXX"
+                  maxLength={19}
+                  autoComplete="off"
+                  className="focus-ring h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-center font-mono text-sm tracking-widest uppercase text-slate-900 placeholder:text-slate-400"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={keyBusy}
+                className="focus-ring inline-flex h-9 w-full items-center justify-center rounded-xl bg-[#004d40] px-4 text-xs font-semibold text-white hover:bg-[#003d33] disabled:opacity-60"
+              >
+                {keyBusy ? (
+                  <>
+                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                    Activating Key...
+                  </>
+                ) : (
+                  "Activate & Sign In"
+                )}
+              </button>
+            </form>
+          )}
+        </div>
       </div>
-    </div>
+
+      {offlineModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="login-offline-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+              <WifiOff className="h-5 w-5" />
+            </div>
+            <h2 id="login-offline-title" className="text-center text-base font-bold text-slate-900">
+              Internet is required for sign-in
+            </h2>
+            <p className="mt-1.5 text-center text-xs leading-relaxed text-slate-600">
+              Please connect to the internet to verify your Google account or license key and try again.
+            </p>
+            <button
+              type="button"
+              onClick={() => setOfflineModalOpen(false)}
+              className="mt-4 h-9 w-full rounded-xl bg-[#004d40] text-sm font-semibold text-white hover:opacity-95"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

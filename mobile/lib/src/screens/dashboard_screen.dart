@@ -34,7 +34,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     data = _load();
-    if (widget.controller.isOnline) {
+    final session = widget.controller.session;
+    final canSyncGmail =
+        widget.controller.isOnline &&
+        session != null &&
+        !session.isFreePlan &&
+        session.allowOnlineBilling;
+    if (canSyncGmail) {
       unawaited(widget.controller.syncGmailInBackground());
     }
   }
@@ -362,6 +368,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
+        final session = widget.controller.session;
+        final canUseGmail =
+            session != null && !session.isFreePlan && session.allowOnlineBilling;
         final gmail = widget.controller.gmailStatus;
         final isConnected = gmail?.connected == true;
         final isSyncing = widget.controller.syncingGmail;
@@ -407,7 +416,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                           ),
                           Text(
-                            isConnected
+                            !canUseGmail
+                                ? 'Paid plan required for Swiggy & Zomato sync'
+                                : isConnected
                                 ? gmail!.email ?? 'Gmail linked'
                                 : 'Connect Gmail for Swiggy & Zomato',
                             maxLines: 1,
@@ -420,7 +431,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ],
                       ),
                     ),
-                    if (isConnected)
+                    if (!canUseGmail)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xfffef3c7),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Text(
+                          'Paid Only',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xff92400e),
+                          ),
+                        ),
+                      )
+                    else if (isConnected)
                       FilledButton.icon(
                         onPressed: isSyncing ? null : _syncGmailNow,
                         icon: isSyncing

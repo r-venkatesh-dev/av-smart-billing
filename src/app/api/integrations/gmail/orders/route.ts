@@ -1,3 +1,4 @@
+import { getBillingAccess } from "@/lib/billing-access";
 import {
   GmailIntegrationError,
   resolveWebBusinessForGmail,
@@ -8,6 +9,13 @@ export const runtime = "nodejs";
 
 export async function GET() {
   try {
+    const access = await getBillingAccess();
+    if (access && (access.isFreePlan || !access.allowOnlineBilling)) {
+      throw new GmailIntegrationError(
+        "Swiggy & Zomato Gmail Sync is available on paid plans only. Upgrade to unlock.",
+        403,
+      );
+    }
     const { businessId } = await resolveWebBusinessForGmail();
     const result = await fetchSwiggyZomatoOrderEmails(businessId);
     return Response.json(

@@ -1,3 +1,4 @@
+import { isLicensePaidSyncAllowed } from "@/lib/client-google-auth";
 import {
   GmailIntegrationError,
   resolveMobileBusinessForGmail,
@@ -8,7 +9,13 @@ export const runtime = "nodejs";
 
 export async function GET(request: Request) {
   try {
-    const { businessId } = await resolveMobileBusinessForGmail(request);
+    const { businessId, licenseId } = await resolveMobileBusinessForGmail(request);
+    if (!(await isLicensePaidSyncAllowed(licenseId))) {
+      throw new GmailIntegrationError(
+        "Swiggy & Zomato Gmail Sync is available on paid plans only.",
+        403,
+      );
+    }
     const result = await fetchSwiggyZomatoOrderEmails(businessId);
     return Response.json(
       { ok: true, ...result },

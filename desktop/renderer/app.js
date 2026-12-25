@@ -107,11 +107,15 @@ function field(label, name, value = "", options = {}) {
 async function boot() {
   try {
     const bootstrap = await invoke("app:bootstrap");
+    state.applicationUrl = bootstrap.applicationUrl || "https://av-smart-billing.vercel.app";
     state.license = bootstrap.license;
     state.device = bootstrap.device;
     state.business = bootstrap.business;
     state.security = bootstrap.security;
-    if (!state.license.active) return renderActivation();
+    if (!state.license.active) {
+      if (state.license.isPaidExpired) return showPaidExpiryDialog(state.license);
+      return renderActivation();
+    }
     if (state.security?.enabled && !state.unlocked) return renderAppLock();
     renderShell();
     await navigate("dashboard");
@@ -159,18 +163,108 @@ function resetInactivityTimer() {
 
 for (const eventName of ["pointerdown", "keydown", "mousemove"]) document.addEventListener(eventName, resetInactivityTimer, { passive: true });
 
+function showNoInternetDialog() {
+  const existing = document.getElementById("offline-signin-dialog");
+  if (existing) existing.remove();
+  const dialogEl = document.createElement("dialog");
+  dialogEl.id = "offline-signin-dialog";
+  dialogEl.className = "dialog";
+  dialogEl.innerHTML = `<p class="eyebrow">Offline</p><h2>Internet is required for sign-in</h2><p class="muted">Please connect to the internet and try again to sign in with Google or activate a license key.</p><div class="dialog-actions"><button type="button" class="button" id="offline-ok">OK</button></div>`;
+  document.body.appendChild(dialogEl);
+  dialogEl.querySelector("#offline-ok").addEventListener("click", () => dialogEl.close());
+  dialogEl.addEventListener("close", () => dialogEl.remove());
+  dialogEl.showModal();
+}
+
+function showPaidExpiryDialog(license) {
+  root.innerHTML = `<main class="activation"><section class="activation-card"><img class="brand-logo brand-logo-large" src="app-logo.png" alt="AV Smartbilling logo"><p class="eyebrow" style="margin-top:18px">Subscription expired</p><h1>Paid Plan Expired</h1><p class="muted"><b>${esc(license.customerName || "Your store")}</b>'s <b>${esc(license.planName || "Paid")}</b> plan expired on <b>${esc(license.expiresAt ? date(license.expiresAt) : "the expiry date")}</b>.</p><div class="notice">Subscribe or choose a new plan to keep <b>Cloud Backup</b>, <b>Online Billing</b>, and <b>Swiggy/Zomato Gmail Sync</b>, or sign in again with Google to switch to the <b>Free Starter</b> offline plan (up to 50 products).</div><div style="display:grid;gap:10px;margin-top:18px"><button type="button" class="button" id="expired-subscribe">Subscribe / Choose New Plan</button><button type="button" class="button secondary" id="expired-relogin">Sign Out &amp; Sign In Again</button></div></section></main>`;
+  document.getElementById("expired-subscribe").addEventListener("click", async () => {
+    await invoke("auth:logout");
+    await invoke("app:open-external", { url: `${state.applicationUrl || "https://av-smart-billing.vercel.app"}/subscribe` }).catch(() => {});
+    renderActivation();
+  });
+  document.getElementById("expired-relogin").addEventListener("click", async () => {
+    await invoke("auth:logout");
+    renderActivation();
+  });
+}
+
 function renderActivation() {
   const expired = state.license?.activated && !state.license.active;
-  root.innerHTML = `<main class="activation"><section class="activation-card"><img class="brand-logo brand-logo-large" src="app-logo.png" alt="AV Smartbilling logo"><p class="eyebrow" style="margin-top:18px">AV Smartbilling Desktop</p><h1>${expired ? "Validate this installation" : "Activate this device"}</h1><p class="muted">Billing data is stored locally in SQLite and works offline. Internet is needed only for activation, periodic validation, cloud backup and restore.</p>${state.license?.error ? `<p class="notice error">${esc(state.license.error)}</p>` : ""}
-    <form id="activation-form" class="form-grid" style="margin-top:24px">
+  let pollTimer = null;
+  let activeSessionId = null;
+
+  function stopPolling() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    activeSessionId = null;
+  }
+
+  root.innerHTML = `<main class="activation"><section class="activation-card"><img class="brand-logo brand-logo-large" src="app-logo.png" alt="AV Smartbilling logo"><p class="eyebrow" style="margin-top:18px">AV Smartbilling Desktop</p><h1>Sign in to your Store</h1><p class="muted">Sign in with Google to start on <b>Free Starter</b> (offline POS, local invoices, reports, up to 50 products — unlimited validity) or sync your Paid Plan.</p><div id="activation-message">${state.license?.error ? `<p class="notice error">${esc(state.license.error)}</p>` : ""}</div><div id="google-wait-box" style="display:none" class="notice"><b>Waiting for Google sign-in in your browser…</b><br><small>Complete sign-in or one-time store registration in your browser, then return here.</small><div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="button" id="google-check-now">Check Now</button><button type="button" class="button secondary" id="google-cancel">Cancel</button></div></div><div id="google-start-box" style="margin-top:18px;display:grid;gap:10px"><button type="button" class="button" id="google-signin">Continue with Google</button><button type="button" class="button secondary" id="toggle-key-form">Sign in with license key instead</button></div>
+    <form id="activation-form" class="form-grid" style="margin-top:16px;display:none">
       ${field("License key", "licenseKey", "", { required: true, full: true })}
       ${field("Device name", "deviceName", state.device?.deviceName || "This computer", { required: true, full: true })}
       <div class="field full"><button class="button" type="submit">Activate software</button></div>
     </form>
     ${expired ? `<button id="validate-license" class="button secondary" style="width:100%;margin-top:12px">Validate stored activation online</button>` : ""}
   </section></main>`;
-  document.getElementById("activation-form").addEventListener("submit", async (event) => {
+
+  const message = document.getElementById("activation-message");
+  const googleStartBox = document.getElementById("google-start-box");
+  const googleWaitBox = document.getElementById("google-wait-box");
+  const keyForm = document.getElementById("activation-form");
+
+  async function pollOnce() {
+    if (!activeSessionId) return;
+    try {
+      const res = await invoke("auth:google-poll", { sessionId: activeSessionId });
+      if (res.status === "COMPLETED" && res.license) {
+        stopPolling();
+        state.license = res.license;
+        notify("Signed in with Google.");
+        renderShell();
+        await navigate("dashboard");
+      } else if (res.status === "FAILED" || res.status === "EXPIRED" || res.status === "NOT_FOUND") {
+        stopPolling();
+        googleWaitBox.style.display = "none";
+        googleStartBox.style.display = "grid";
+        message.innerHTML = `<p class="notice error">${esc(res.errorMessage || "Google sign-in was not completed.")}</p>`;
+      }
+    } catch {
+      // Background polling retries silently until cancelled.
+    }
+  }
+
+  document.getElementById("google-signin").addEventListener("click", async () => {
+    message.innerHTML = "";
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return showNoInternetDialog();
+    }
+    try {
+      const started = await invoke("auth:google-start");
+      activeSessionId = started.sessionId;
+      googleStartBox.style.display = "none";
+      googleWaitBox.style.display = "block";
+      pollTimer = setInterval(() => { void pollOnce(); }, 2500);
+    } catch (error) {
+      if (String(error.message || "").toLowerCase().includes("internet")) showNoInternetDialog();
+      else message.innerHTML = `<p class="notice error">${esc(error.message)}</p>`;
+    }
+  });
+
+  document.getElementById("google-check-now").addEventListener("click", () => { void pollOnce(); });
+  document.getElementById("google-cancel").addEventListener("click", () => {
+    stopPolling();
+    googleWaitBox.style.display = "none";
+    googleStartBox.style.display = "grid";
+  });
+
+  document.getElementById("toggle-key-form").addEventListener("click", () => {
+    keyForm.style.display = keyForm.style.display === "none" ? "grid" : "none";
+  });
+
+  keyForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (typeof navigator !== "undefined" && !navigator.onLine) return showNoInternetDialog();
     const button = event.currentTarget.querySelector("button");
     button.disabled = true; button.textContent = "Activating…";
     try {
@@ -178,12 +272,22 @@ function renderActivation() {
       state.license = await invoke("license:activate", data);
       notify("Activation successful.");
       renderShell(); await navigate("dashboard");
-    } catch (error) { notify(error.message, true); button.disabled = false; button.textContent = "Activate software"; }
+    } catch (error) {
+      if (String(error.message || "").toLowerCase().includes("internet")) showNoInternetDialog();
+      else notify(error.message, true);
+      button.disabled = false; button.textContent = "Activate software";
+    }
   });
+
   document.getElementById("validate-license")?.addEventListener("click", async (event) => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) return showNoInternetDialog();
     event.currentTarget.disabled = true; event.currentTarget.textContent = "Validating…";
     try { state.license = await invoke("license:validate"); renderShell(); await navigate("dashboard"); notify("License validated."); }
-    catch (error) { notify(error.message, true); event.currentTarget.disabled = false; event.currentTarget.textContent = "Validate stored activation online"; }
+    catch (error) {
+      if (String(error.message || "").toLowerCase().includes("internet")) showNoInternetDialog();
+      else notify(error.message, true);
+      event.currentTarget.disabled = false; event.currentTarget.textContent = "Validate stored activation online";
+    }
   });
 }
 
@@ -402,7 +506,11 @@ async function renderCustomerForm(content, customer = {}) {
 async function renderProducts(content) {
   const rows=await invoke("billing:products");
   const visibleRows=rows.filter(row=>row.status==="ACTIVE"||row.invoice_count===0);
-  content.innerHTML=`${pageHeader("Local inventory","Products","Barcode-ready products, pricing, GST and stock stored in SQLite.",`<div class="invoice-actions"><button class="button secondary" id="excel-template-products">Template</button><button class="button secondary" id="excel-import-products">Import Excel</button><button class="button secondary" id="excel-export-products">Export Excel</button><button class="button" id="new-product">Add product</button></div>`)}<section class="surface">${visibleRows.length?`<div class="table-wrap"><table><thead><tr><th>Product</th><th>SKU / Barcode</th><th>Category</th><th>Purchase</th><th>Selling</th><th>GST</th><th>Stock</th><th>Status</th><th></th></tr></thead><tbody>${visibleRows.map(row=>`<tr data-filter-row><td><b>${esc(row.name)}</b><small class="table-sub">${esc(row.hsn_sac?`HSN/SAC ${row.hsn_sac}`:row.description||"")}</small></td><td><span class="mono">${esc(row.sku)}</span><small class="table-sub mono">${esc(row.barcode||"No barcode")}</small></td><td>${esc(row.category||"—")}</td><td>${money(row.purchase_price_in_paise)}</td><td><b>${money(row.price_in_paise)}</b></td><td>${row.tax_rate_basis_points/100}%</td><td>${row.stock_quantity} ${esc(row.unit)}</td><td>${status(row.status)}</td><td class="actions"><button class="link-button" data-edit-product="${esc(row.id)}">Edit</button> <button class="link-button danger-text" data-delete-product="${esc(row.id)}" data-name="${esc(row.name)}">Delete</button></td></tr>`).join("")}</tbody></table></div>`:`<p class="empty">No active products in the catalogue.</p>`}</section>`;
+  const maxProducts = state.license?.maxProducts ?? null;
+  const quotaNotice = maxProducts !== null
+    ? `<div class="notice ${rows.length >= maxProducts ? "error" : ""}">Free Starter Plan: <b>${rows.length} / ${maxProducts}</b> products used.${rows.length >= maxProducts ? " Upgrade to a paid plan to add more products." : ""}</div>`
+    : "";
+  content.innerHTML=`${pageHeader("Local inventory","Products","Barcode-ready products, pricing, GST and stock stored in SQLite.",`<div class="invoice-actions"><button class="button secondary" id="excel-template-products">Template</button><button class="button secondary" id="excel-import-products">Import Excel</button><button class="button secondary" id="excel-export-products">Export Excel</button><button class="button" id="new-product">Add product</button></div>`)}${quotaNotice}<section class="surface">${visibleRows.length?`<div class="table-wrap"><table><thead><tr><th>Product</th><th>SKU / Barcode</th><th>Category</th><th>Purchase</th><th>Selling</th><th>GST</th><th>Stock</th><th>Status</th><th></th></tr></thead><tbody>${visibleRows.map(row=>`<tr data-filter-row><td><b>${esc(row.name)}</b><small class="table-sub">${esc(row.hsn_sac?`HSN/SAC ${row.hsn_sac}`:row.description||"")}</small></td><td><span class="mono">${esc(row.sku)}</span><small class="table-sub mono">${esc(row.barcode||"No barcode")}</small></td><td>${esc(row.category||"—")}</td><td>${money(row.purchase_price_in_paise)}</td><td><b>${money(row.price_in_paise)}</b></td><td>${row.tax_rate_basis_points/100}%</td><td>${row.stock_quantity} ${esc(row.unit)}</td><td>${status(row.status)}</td><td class="actions"><button class="link-button" data-edit-product="${esc(row.id)}">Edit</button> <button class="link-button danger-text" data-delete-product="${esc(row.id)}" data-name="${esc(row.name)}">Delete</button></td></tr>`).join("")}</tbody></table></div>`:`<p class="empty">No active products in the catalogue.</p>`}</section>`;
   document.getElementById("new-product").addEventListener("click",()=>navigate("product-form"));
   document.getElementById("excel-template-products").addEventListener("click", async () => {
     try {
@@ -785,7 +893,11 @@ async function renderCalculator(content) {
   calculate();
 }
 
-async function renderSettings(content){const [business,security,paymentQr,activity]=await Promise.all([invoke("billing:settings"),invoke("security:status"),invoke("payment-qr:get"),invoke("activity:list")]);state.security=security;content.innerHTML=`${pageHeader("This computer","Settings","Business identity, security, payment, invoice and encrypted cloud configuration.")}<form id="settings-form" class="panel form-grid">${field("Business name","companyName",business.company_name,{required:true})}${field("Contact person","contactPerson",business.contact_person)}${field("Email","email",business.email,{type:"email"})}${field("Phone","phone",business.phone)}${field("GSTIN","gstin",business.gstin)}${field("State code","stateCode",business.state_code)}${field("Invoice prefix","invoicePrefix",business.invoice_prefix,{required:true})}${field("Low-stock threshold","lowStockThreshold",business.low_stock_threshold,{type:"number",step:"0.001",min:0})}<label class="field"><span>Thermal receipt width</span><select class="select" name="thermalPaperWidth"><option value="80" ${business.thermal_paper_width!==58?"selected":""}>80 mm</option><option value="58" ${business.thermal_paper_width===58?"selected":""}>58 mm</option></select></label>${field("Address","address",business.address,{textarea:true,full:true})}${field("Default invoice terms","invoiceTerms",business.invoice_terms,{textarea:true,full:true})}${field("Invoice / receipt footer","invoiceFooter",business.invoice_footer,{textarea:true,full:true})}<div class="form-actions field full"><button class="button">Save local settings</button></div></form><div class="settings-grid"><section class="surface settings-card"><p class="eyebrow">Software</p><h2>Software updates</h2><p class="muted">Check for updates to AV Smartbilling Desktop.</p><div id="update-status" class="notice">AV Smartbilling Desktop v0.3.0 is installed.</div><div class="form-actions"><button class="button secondary" id="check-update-btn">Check for updates</button></div></section><section class="surface settings-card"><p class="eyebrow">Payment</p><h2>UPI payment QR</h2><p class="muted">Show your business QR during UPI checkout and on invoices with an outstanding balance.</p>${paymentQr.configured?`<img class="settings-qr" src="${paymentQr.dataUrl}" alt="Configured payment QR">`:"<p class=\"notice\">No payment QR configured.</p>"}<div class="form-actions"><button class="button" id="pick-payment-qr">${paymentQr.configured?"Replace":"Choose"} QR image</button>${paymentQr.configured?`<button class="button secondary" id="remove-payment-qr">Remove</button>`:""}</div></section><section class="surface settings-card"><p class="eyebrow">Security</p><h2>Application lock</h2><p class="muted">Protect local billing records with a 6-digit PIN and automatic inactivity lock.</p>${security.enabled?`<p class="notice">App lock is enabled · ${security.inactivityMinutes}-minute timeout${security.touchIdAvailable?" · Touch ID available":""}.</p><form id="disable-lock-form">${field("Current PIN","pin","",{type:"password",required:true,full:true})}<div class="form-actions"><button type="button" class="button secondary" id="lock-now">Lock now</button><button class="button danger">Disable lock</button></div></form>`:`<form id="enable-lock-form">${field("New 6-digit PIN","pin","",{type:"password",required:true,full:true})}<label class="field full"><span>Lock after inactivity</span><select class="select" name="inactivityMinutes"><option value="1">1 minute</option><option value="5" selected>5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select></label><div class="form-actions"><button class="button">Enable application lock</button></div></form>`}</section></div><section class="surface" style="padding:24px"><p class="eyebrow">Optional online migration</p><h2 style="margin-top:7px">Cloud backup and restore</h2><p class="muted">Local SQLite remains the source of truth. Each explicit backup creates a separate encrypted recovery point.</p><p class="warning">Restoring replaces the current local billing database. A complete SQLite safety copy is created automatically before replacement.</p><div id="cloud-status" class="notice">Cloud status has not been checked.</div><div id="cloud-history"></div><div class="cloud-grid"><article class="cloud-card"><h3>Backup to cloud</h3><p class="muted">Upload a new encrypted version without deleting earlier recovery points.</p><button class="button" id="cloud-backup">Backup local data</button></article><article class="cloud-card"><h3>Restore from cloud</h3><p class="muted">Choose a recovery point above, then restore it after activating this computer.</p><button class="button secondary" id="cloud-restore">Restore selected backup</button></article></div><div class="form-actions"><button class="button secondary" id="validate-license">Validate license online</button></div></section><section class="surface"><div class="surface-head"><h2>Security & activity history</h2><span>Latest ${activity.length}</span></div>${activity.length?`<div class="activity-list">${activity.slice(0,30).map(row=>`<div><span><b>${esc(row.action.replaceAll("_"," "))}</b><small>${esc(row.details||"Local desktop action")}</small></span><time>${date(row.createdAt,true)}</time></div>`).join("")}</div>`:`<p class="empty">No desktop activity recorded yet.</p>`}</section>`;
+async function renderSettings(content){const [business,security,paymentQr,activity]=await Promise.all([invoke("billing:settings"),invoke("security:status"),invoke("payment-qr:get"),invoke("activity:list")]);state.security=security;  const cloudLocked = Boolean(state.license?.isFreePlan || state.license?.allowCloudBackup === false);
+  const cloudSection = cloudLocked
+    ? `<section class="surface" style="padding:24px"><p class="eyebrow">Paid plan feature</p><h2 style="margin-top:7px">Cloud backup, Online Billing &amp; Swiggy/Zomato Sync</h2><p class="muted">You are currently on the <b>${esc(state.license?.planName || "Free Starter")}</b> plan (Unlimited offline validity${state.license?.maxProducts ? `, up to ${state.license.maxProducts} products` : ""}). Upgrade to a paid plan to unlock encrypted Cloud Backup &amp; Restore, Online Billing, and Gmail delivery order sync.</p><div class="form-actions"><button type="button" class="button" id="upgrade-cloud-plan">Upgrade to Paid Plan</button><button class="button secondary" id="validate-license">Validate license online</button></div></section>`
+    : `<section class="surface" style="padding:24px"><p class="eyebrow">Optional online migration</p><h2 style="margin-top:7px">Cloud backup and restore</h2><p class="muted">Local SQLite remains the source of truth. Each explicit backup creates a separate encrypted recovery point.</p><p class="warning">Restoring replaces the current local billing database. A complete SQLite safety copy is created automatically before replacement.</p><div id="cloud-status" class="notice">Cloud status has not been checked.</div><div id="cloud-history"></div><div class="cloud-grid"><article class="cloud-card"><h3>Backup to cloud</h3><p class="muted">Upload a new encrypted version without deleting earlier recovery points.</p><button class="button" id="cloud-backup">Backup local data</button></article><article class="cloud-card"><h3>Restore from cloud</h3><p class="muted">Choose a recovery point above, then restore it after activating this computer.</p><button class="button secondary" id="cloud-restore">Restore selected backup</button></article></div><div class="form-actions"><button class="button secondary" id="validate-license">Validate license online</button></div></section>`;
+  content.innerHTML=`${pageHeader("This computer","Settings","Business identity, security, payment, invoice and encrypted cloud configuration.")}<form id="settings-form" class="panel form-grid">${field("Business name","companyName",business.company_name,{required:true})}${field("Contact person","contactPerson",business.contact_person)}${field("Email","email",business.email,{type:"email"})}${field("Phone","phone",business.phone)}${field("GSTIN","gstin",business.gstin)}${field("State code","stateCode",business.state_code)}${field("Invoice prefix","invoicePrefix",business.invoice_prefix,{required:true})}${field("Low-stock threshold","lowStockThreshold",business.low_stock_threshold,{type:"number",step:"0.001",min:0})}<label class="field"><span>Thermal receipt width</span><select class="select" name="thermalPaperWidth"><option value="80" ${business.thermal_paper_width!==58?"selected":""}>80 mm</option><option value="58" ${business.thermal_paper_width===58?"selected":""}>58 mm</option></select></label>${field("Address","address",business.address,{textarea:true,full:true})}${field("Default invoice terms","invoiceTerms",business.invoice_terms,{textarea:true,full:true})}${field("Invoice / receipt footer","invoiceFooter",business.invoice_footer,{textarea:true,full:true})}<div class="form-actions field full"><button class="button">Save local settings</button></div></form><div class="settings-grid"><section class="surface settings-card"><p class="eyebrow">Software</p><h2>Software updates</h2><p class="muted">Check for updates to AV Smartbilling Desktop.</p><div id="update-status" class="notice">AV Smartbilling Desktop v0.3.0 is installed.</div><div class="form-actions"><button class="button secondary" id="check-update-btn">Check for updates</button></div></section><section class="surface settings-card"><p class="eyebrow">Payment</p><h2>UPI payment QR</h2><p class="muted">Show your business QR during UPI checkout and on invoices with an outstanding balance.</p>${paymentQr.configured?`<img class="settings-qr" src="${paymentQr.dataUrl}" alt="Configured payment QR">`:"<p class=\"notice\">No payment QR configured.</p>"}<div class="form-actions"><button class="button" id="pick-payment-qr">${paymentQr.configured?"Replace":"Choose"} QR image</button>${paymentQr.configured?`<button class="button secondary" id="remove-payment-qr">Remove</button>`:""}</div></section><section class="surface settings-card"><p class="eyebrow">Security</p><h2>Application lock</h2><p class="muted">Protect local billing records with a 6-digit PIN and automatic inactivity lock.</p>${security.enabled?`<p class="notice">App lock is enabled · ${security.inactivityMinutes}-minute timeout${security.touchIdAvailable?" · Touch ID available":""}.</p><form id="disable-lock-form">${field("Current PIN","pin","",{type:"password",required:true,full:true})}<div class="form-actions"><button type="button" class="button secondary" id="lock-now">Lock now</button><button class="button danger">Disable lock</button></div></form>`:`<form id="enable-lock-form">${field("New 6-digit PIN","pin","",{type:"password",required:true,full:true})}<label class="field full"><span>Lock after inactivity</span><select class="select" name="inactivityMinutes"><option value="1">1 minute</option><option value="5" selected>5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select></label><div class="form-actions"><button class="button">Enable application lock</button></div></form>`}</section></div>${cloudSection}<section class="surface"><div class="surface-head"><h2>Security & activity history</h2><span>Latest ${activity.length}</span></div>${activity.length?`<div class="activity-list">${activity.slice(0,30).map(row=>`<div><span><b>${esc(row.action.replaceAll("_"," "))}</b><small>${esc(row.details||"Local desktop action")}</small></span><time>${date(row.createdAt,true)}</time></div>`).join("")}</div>`:`<p class="empty">No desktop activity recorded yet.</p>`}</section>`;
   document.getElementById("settings-form").addEventListener("submit",async event=>{event.preventDefault();try{const result=await invoke("billing:save-settings",Object.fromEntries(new FormData(event.currentTarget)));notify(result.message);state.business=await invoke("billing:settings");}catch(error){notify(error.message,true);}});
   document.getElementById("pick-payment-qr").addEventListener("click",async()=>{try{const result=await invoke("payment-qr:pick");if(!result.canceled){notify("Payment QR updated.");await renderSettings(content);}}catch(error){notify(error.message,true);}});
   document.getElementById("remove-payment-qr")?.addEventListener("click",async()=>{if(!await confirmAction("Remove payment QR?","The QR will no longer appear in UPI checkout or invoices."))return;try{await invoke("payment-qr:remove");notify("Payment QR removed.");await renderSettings(content);}catch(error){notify(error.message,true);}});
@@ -817,10 +929,13 @@ async function renderSettings(content){const [business,security,paymentQr,activi
   document.getElementById("enable-lock-form")?.addEventListener("submit",async event=>{event.preventDefault();try{state.security=await invoke("security:configure",Object.fromEntries(new FormData(event.currentTarget)));state.unlocked=true;notify("Application lock enabled.");resetInactivityTimer();await renderSettings(content);}catch(error){notify(error.message,true);}});
   document.getElementById("disable-lock-form")?.addEventListener("submit",async event=>{event.preventDefault();try{state.security=await invoke("security:disable",Object.fromEntries(new FormData(event.currentTarget)));clearTimeout(state.inactivityTimer);notify("Application lock disabled.");await renderSettings(content);}catch(error){notify(error.message,true);}});
   document.getElementById("lock-now")?.addEventListener("click",lockApplication);
-  const cloudStatus=document.getElementById("cloud-status");invoke("cloud:status").then(result=>{cloudStatus.textContent=result.available?`Latest cloud backup: ${date(result.metadata.backedUpAt,true)} from ${result.metadata.deviceName}. ${result.metadata.counts.invoices} invoices, ${result.metadata.counts.products} products.`:"No cloud backup exists for this license yet.";document.getElementById("cloud-history").innerHTML=result.available?`<label class="field"><span>Available recovery points</span><select class="select" id="backup-version">${result.backups.map(row=>`<option value="${esc(row.id)}">${date(row.backedUpAt,true)} · ${esc(row.deviceName)} · ${row.counts.invoices} invoices · v${esc(row.appVersion)}</option>`).join("")}</select></label>`:"";}).catch(error=>{cloudStatus.textContent=`Cloud unavailable: ${error.message}`;cloudStatus.classList.add("error");});
-  document.getElementById("cloud-backup").addEventListener("click",async event=>{if(!await confirmAction("Create a new cloud backup?","A new encrypted recovery point will be added. Earlier backup versions will remain available."))return;event.currentTarget.disabled=true;event.currentTarget.textContent="Uploading…";try{const result=await invoke("cloud:backup");notify(result.message||"Encrypted cloud backup completed.");await renderSettings(content);}catch(error){notify(error.message,true);event.currentTarget.disabled=false;event.currentTarget.textContent="Backup local data";}});
-  document.getElementById("cloud-restore").addEventListener("click",async event=>{const id=document.getElementById("backup-version")?.value;if(!id){notify("Create or select a cloud backup first.",true);return;}if(!await confirmAction("Replace local data from selected backup?","A local safety copy will be created first. Current records will then be replaced by the selected recovery point."))return;event.currentTarget.disabled=true;event.currentTarget.textContent="Restoring…";try{const result=await invoke("cloud:restore",{id});notify(`${result.message} Safety copy: ${result.backupPath}`);await navigate("dashboard");}catch(error){notify(error.message,true);event.currentTarget.disabled=false;event.currentTarget.textContent="Restore selected backup";}});
-  document.getElementById("validate-license").addEventListener("click",async event=>{event.currentTarget.disabled=true;event.currentTarget.textContent="Validating…";try{state.license=await invoke("license:validate");notify(`License valid until ${date(state.license.validUntil,true)}.`);}catch(error){notify(error.message,true);}finally{event.currentTarget.disabled=false;event.currentTarget.textContent="Validate license online";}});
+  document.getElementById("upgrade-cloud-plan")?.addEventListener("click", async () => {
+    await invoke("app:open-external", { url: `${state.applicationUrl || "https://av-smart-billing.vercel.app"}/subscribe` }).catch(() => {});
+  });
+  const cloudStatus=document.getElementById("cloud-status");if(cloudStatus){invoke("cloud:status").then(result=>{cloudStatus.textContent=result.available?`Latest cloud backup: ${date(result.metadata.backedUpAt,true)} from ${result.metadata.deviceName}. ${result.metadata.counts.invoices} invoices, ${result.metadata.counts.products} products.`:"No cloud backup exists for this license yet.";document.getElementById("cloud-history").innerHTML=result.available?`<label class="field"><span>Available recovery points</span><select class="select" id="backup-version">${result.backups.map(row=>`<option value="${esc(row.id)}">${date(row.backedUpAt,true)} · ${esc(row.deviceName)} · ${row.counts.invoices} invoices · v${esc(row.appVersion)}</option>`).join("")}</select></label>`:"";}).catch(error=>{cloudStatus.textContent=`Cloud unavailable: ${error.message}`;cloudStatus.classList.add("error");});}
+  document.getElementById("cloud-backup")?.addEventListener("click",async event=>{if(!await confirmAction("Create a new cloud backup?","A new encrypted recovery point will be added. Earlier backup versions will remain available."))return;event.currentTarget.disabled=true;event.currentTarget.textContent="Uploading…";try{const result=await invoke("cloud:backup");notify(result.message||"Encrypted cloud backup completed.");await renderSettings(content);}catch(error){notify(error.message,true);event.currentTarget.disabled=false;event.currentTarget.textContent="Backup local data";}});
+  document.getElementById("cloud-restore")?.addEventListener("click",async event=>{const id=document.getElementById("backup-version")?.value;if(!id){notify("Create or select a cloud backup first.",true);return;}if(!await confirmAction("Replace local data from selected backup?","A local safety copy will be created first. Current records will then be replaced by the selected recovery point."))return;event.currentTarget.disabled=true;event.currentTarget.textContent="Restoring…";try{const result=await invoke("cloud:restore",{id});notify(`${result.message} Safety copy: ${result.backupPath}`);await navigate("dashboard");}catch(error){notify(error.message,true);event.currentTarget.disabled=false;event.currentTarget.textContent="Restore selected backup";}});
+  document.getElementById("validate-license").addEventListener("click",async event=>{event.currentTarget.disabled=true;event.currentTarget.textContent="Validating…";try{state.license=await invoke("license:validate");notify(state.license.isFreePlan?"Free Starter plan verified.":`License valid until ${date(state.license.validUntil,true)}.`);}catch(error){notify(error.message,true);}finally{event.currentTarget.disabled=false;event.currentTarget.textContent="Validate license online";}});
 }
 
 boot();

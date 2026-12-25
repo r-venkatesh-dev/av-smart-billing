@@ -90,12 +90,24 @@ export async function createBillingCustomer(_state: BillingFormState, formData: 
 }
 
 export async function createBillingProduct(_state: BillingFormState, formData: FormData): Promise<BillingFormState> {
-  await requireBillingAccess(["OWNER", "ADMIN", "SUPPORT"]);
+  const access = await requireBillingAccess(["OWNER", "ADMIN", "SUPPORT"]);
   const business = await getBillingBusiness();
   if (!business) return { message: "Create a billing workspace first." };
   const parsed = billingProductSchema.safeParse(fields(formData, ["name", "sku", "barcode", "category", "hsnSac", "description", "unit", "purchasePriceInRupees", "priceInRupees", "taxRatePercent", "stockQuantity", "lowStockThreshold", "status"]));
   if (!parsed.success) return { errors: parsed.error.flatten().fieldErrors };
   const supabase = await createBillingDataClient();
+  if (access.maxProducts !== null) {
+    const { count, error: countErr } = await supabase
+      .from("billing_products")
+      .select("id", { count: "exact", head: true })
+      .eq("business_id", business.id);
+    if (countErr) return { message: countErr.message };
+    if ((count ?? 0) >= access.maxProducts) {
+      return {
+        message: `Free Starter plan allows up to ${access.maxProducts} products. Upgrade to a paid plan to add more products.`,
+      };
+    }
+  }
   const { data: product, error } = await supabase.from("billing_products").insert({ business_id: business.id, name: parsed.data.name, sku: parsed.data.sku, barcode: parsed.data.barcode || null, category: parsed.data.category, hsn_sac: parsed.data.hsnSac, description: parsed.data.description, unit: parsed.data.unit, purchase_price_in_paise: rupeesToPaise(parsed.data.purchasePriceInRupees), price_in_paise: rupeesToPaise(parsed.data.priceInRupees), tax_rate_basis_points: percentToBasisPoints(parsed.data.taxRatePercent), stock_quantity: parsed.data.stockQuantity, low_stock_threshold: parsed.data.lowStockThreshold, status: parsed.data.status }).select("id").single();
   if (error) return { message: error.message };
   if (parsed.data.stockQuantity > 0) {
@@ -332,6 +344,7 @@ export async function bulkImportBillingProducts(rows: BulkProductImportRow[]): P
 
   let added = 0;
   let updated = 0;
+  let currentProductCount = existingProducts?.length ?? 0;
   const errors: string[] = [];
 
   for (let i = 0; i < rows.length; i++) {
@@ -391,6 +404,10 @@ export async function bulkImportBillingProducts(rows: BulkProductImportRow[]): P
         updated++;
       }
     } else {
+      if (access.maxProducts !== null && currentProductCount >= access.maxProducts) {
+        errors.push(`Row ${i + 1} (${name}): Free Starter plan allows up to ${access.maxProducts} products. Upgrade to add more.`);
+        continue;
+      }
       const generatedSku = sku || `SKU-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 5).toUpperCase()}`;
       const { data: newProd, error: insertErr } = await supabase
         .from("billing_products")
@@ -430,6 +447,7 @@ export async function bulkImportBillingProducts(rows: BulkProductImportRow[]): P
           });
         }
         existingProducts?.push(newProd);
+        currentProductCount++;
         added++;
       }
     }

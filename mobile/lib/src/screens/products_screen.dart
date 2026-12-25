@@ -411,6 +411,43 @@ class _ProductsScreenState extends State<ProductsScreen> {
             ),
           ),
 
+          if (widget.controller.session?.maxProducts != null)
+            FutureBuilder<List<Product>>(
+              future: widget.controller.products(),
+              builder: (context, countSnap) {
+                final used = countSnap.data?.length ?? 0;
+                final limit = widget.controller.session!.maxProducts!;
+                final atLimit = used >= limit;
+                return Container(
+                  width: double.infinity,
+                  color: atLimit ? const Color(0xfffef3c7) : const Color(0xfff1f5f9),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Row(
+                    children: [
+                      Icon(
+                        atLimit ? Icons.lock_outline_rounded : Icons.inventory_2_outlined,
+                        size: 16,
+                        color: atLimit ? const Color(0xff92400e) : const Color(0xff004d40),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          atLimit
+                              ? 'Free Plan limit reached ($used / $limit products). Upgrade to add more.'
+                              : 'Free Starter Plan: $used / $limit products used',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: atLimit ? const Color(0xff92400e) : const Color(0xff334155),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+
           // Main body with Summary Chips and Product list
           Expanded(
             child: FutureBuilder<List<Product>>(

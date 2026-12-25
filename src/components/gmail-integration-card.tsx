@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, Mail, RefreshCw, ShoppingBag, Unlink } from "lucide-react";
+import { AlertCircle, CheckCircle2, Lock, Mail, RefreshCw, ShoppingBag, Unlink } from "lucide-react";
 import type { GmailConnectionSummary } from "@/lib/gmail-oauth";
 import type { GmailDeliveryOrderPreview } from "@/lib/gmail-orders";
 
@@ -25,15 +25,22 @@ export function GmailIntegrationCard({
   const [disconnecting, setDisconnecting] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [orders, setOrders] = useState<GmailDeliveryOrderPreview[] | null>(null);
+  const [paidLocked, setPaidLocked] = useState(false);
+
+  useEffect(() => {
+    void refreshStatus();
+  }, []);
 
   async function refreshStatus() {
     const res = await fetch("/api/integrations/gmail/status", { cache: "no-store" });
     const data = (await res.json().catch(() => null)) as {
       ok?: boolean;
+      paidLocked?: boolean;
       connection?: GmailConnectionSummary;
     } | null;
-    if (res.ok && data?.ok && data.connection) {
-      setConnection(data.connection);
+    if (res.ok && data?.ok) {
+      if (typeof data.paidLocked === "boolean") setPaidLocked(data.paidLocked);
+      if (data.connection) setConnection(data.connection);
     }
   }
 
@@ -120,6 +127,32 @@ export function GmailIntegrationCard({
 
   const isLinked = Boolean(connection.email) && connection.status !== "DISCONNECTED";
   const needsReconnect = connection.status === "ERROR";
+
+  if (paidLocked) {
+    return (
+      <section className="surface p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center bg-amber-50 text-amber-700">
+              <Lock size={20} />
+            </span>
+            <div>
+              <h2 className="text-xl">Gmail order sync (Swiggy &amp; Zomato)</h2>
+              <p className="mt-1 text-sm leading-6 text-[#6d716f]">
+                Automatic Swiggy and Zomato order sync from Gmail is available on paid plans only. Upgrade to unlock online billing, cloud backup, and Gmail sync.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/subscribe"
+            className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl bg-[#004d40] px-4 text-xs font-bold uppercase tracking-[.08em] text-white hover:opacity-95"
+          >
+            Upgrade Plan
+          </Link>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="surface p-6">

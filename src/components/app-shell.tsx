@@ -38,7 +38,7 @@ const billingNav: NavItem[] = [
   { label: "Settings", href: "/billing/settings", icon: Settings },
 ];
 
-export function AppShell({ mode, children, user, allowReportsExports = true }: { mode: "admin" | "billing"; children: ReactNode; user?: { fullName: string; role: string }; allowReportsExports?: boolean }) {
+export function AppShell({ mode, children, user, allowReportsExports = true, isFreePlan = false }: { mode: "admin" | "billing"; children: ReactNode; user?: { fullName: string; role: string }; allowReportsExports?: boolean; isFreePlan?: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const items = mode === "admin" ? adminNav : billingNav.filter((item) => allowReportsExports || item.href !== "/billing/reports");
@@ -66,6 +66,17 @@ export function AppShell({ mode, children, user, allowReportsExports = true }: {
           })}
         </nav>
         <div className="border-t border-white/10 p-4">
+          {mode === "billing" && isFreePlan ? (
+            <Link
+              href="/subscribe"
+              className="focus-ring mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20"
+            >
+              <span>Free Starter Plan</span>
+              <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-950">
+                Upgrade
+              </span>
+            </Link>
+          ) : null}
           {mode === "admin" ? (
             <Link href="/billing/dashboard" className="focus-ring flex items-center gap-3 rounded-xl bg-white/[.06] p-3 text-xs font-semibold text-[#d6d8e8] transition hover:bg-white/10">
               <Boxes size={18} />

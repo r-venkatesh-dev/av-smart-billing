@@ -170,6 +170,13 @@ class AppDatabase {
     return rows.isEmpty ? null : Product.fromMap(rows.single);
   }
 
+  Future<int> activeProductCount() async {
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS count FROM products WHERE active=1',
+    );
+    return (rows.first['count'] as num?)?.toInt() ?? 0;
+  }
+
   Future<void> saveProduct({
     String? id,
     required String name,

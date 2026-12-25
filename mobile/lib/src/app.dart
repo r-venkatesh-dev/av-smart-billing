@@ -96,11 +96,13 @@ class AppController extends ChangeNotifier {
     const billingModes = BillingModeService();
     final onlineBilling = OnlineBillingService();
     final gmailIntegration = GmailIntegrationService();
-    final session = await licenses.readActiveSession();
+    final session = await licenses.readStoredSession(allowExpiredPaid: true);
+    final isPaidExpired =
+        session != null && !session.isFreePlan && session.isExpired;
     final savedBillingMode = await billingModes.read();
     final billingMode =
         savedBillingMode == BillingMode.online &&
-            session?.allowOnlineBilling != true
+            (session?.allowOnlineBilling != true || isPaidExpired)
         ? BillingMode.offline
         : savedBillingMode;
     if (billingMode != savedBillingMode) {
@@ -116,11 +118,18 @@ class AppController extends ChangeNotifier {
       gmailIntegration: gmailIntegration,
       billingMode: billingMode,
       session: session,
-      locked: session?.isActive == true && await security.enabled,
+      locked:
+          !isPaidExpired &&
+          session?.isActive == true &&
+          await security.enabled,
     );
+    controller._paidPlanExpired = isPaidExpired;
     controller._scheduleLicenseExpiry();
     unawaited(controller.checkLowStock());
-    if (controller.isOnline) {
+    if (controller.isOnline &&
+        session != null &&
+        !session.isFreePlan &&
+        session.allowOnlineBilling) {
       unawaited(controller.syncGmailInBackground());
     }
     return controller;
@@ -151,23 +160,27 @@ class AppController extends ChangeNotifier {
 
   bool get isOnline => billingMode == BillingMode.online && session != null;
 
+  bool _paidPlanExpired = false;
+  bool get paidPlanExpired => _paidPlanExpired;
+
   void _scheduleLicenseExpiry() {
     _licenseExpiryTimer?.cancel();
     final current = session;
-    if (current == null) return;
+    if (current == null || current.isFreePlan) return;
     final now = DateTime.now();
     final effectiveExpiry = current.expiresAt.isBefore(current.validUntil)
         ? current.expiresAt
         : current.validUntil;
     final remaining = effectiveExpiry.difference(now);
     if (remaining <= Duration.zero) {
-      unawaited(_expireLicenseSession(force: true));
+      _paidPlanExpired = true;
+      notifyListeners();
       return;
     }
-    _licenseExpiryTimer = Timer(
-      remaining,
-      () => _expireLicenseSession(force: true),
-    );
+    _licenseExpiryTimer = Timer(remaining, () {
+      _paidPlanExpired = true;
+      notifyListeners();
+    });
   }
 
   Future<void> _expireLicenseSession({bool force = false}) async {
@@ -179,6 +192,7 @@ class AppController extends ChangeNotifier {
     await licenses.clearSession();
     await billingModes.save(BillingMode.offline);
     session = null;
+    _paidPlanExpired = false;
     billingMode = BillingMode.offline;
     onlineStatus = null;
     locked = false;
@@ -186,7 +200,11 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> checkLicenseExpiry() async {
-    if (session?.isActive != true) await _expireLicenseSession(force: true);
+    final current = session;
+    if (current != null && !current.isFreePlan && current.isExpired) {
+      _paidPlanExpired = true;
+      notifyListeners();
+    }
   }
 
   Future<void> ensureOnlineReady() async {
@@ -237,30 +255,45 @@ class AppController extends ChangeNotifier {
     required double taxRate,
     required double discountPercent,
     required double stock,
-  }) => isOnline
-      ? onlineBilling.saveProduct(
-          session!.token,
-          id: id,
-          name: name,
-          sku: sku,
-          barcode: barcode,
-          unit: unit,
-          price: price,
-          taxRate: taxRate,
-          discountPercent: discountPercent,
-          stock: stock,
-        )
-      : database.saveProduct(
-          id: id,
-          name: name,
-          sku: sku,
-          barcode: barcode,
-          unit: unit,
-          price: price,
-          taxRate: taxRate,
-          discountPercent: discountPercent,
-          stock: stock,
+  }) async {
+    if (id == null && session?.maxProducts != null) {
+      final limit = session!.maxProducts!;
+      final count = isOnline
+          ? (await onlineBilling.products(session!.token)).length
+          : await database.activeProductCount();
+      if (count >= limit) {
+        throw Exception(
+          'Free Starter plan allows up to $limit products. Upgrade to a paid plan to add more products.',
         );
+      }
+    }
+    if (isOnline) {
+      await onlineBilling.saveProduct(
+        session!.token,
+        id: id,
+        name: name,
+        sku: sku,
+        barcode: barcode,
+        unit: unit,
+        price: price,
+        taxRate: taxRate,
+        discountPercent: discountPercent,
+        stock: stock,
+      );
+    } else {
+      await database.saveProduct(
+        id: id,
+        name: name,
+        sku: sku,
+        barcode: barcode,
+        unit: unit,
+        price: price,
+        taxRate: taxRate,
+        discountPercent: discountPercent,
+        stock: stock,
+      );
+    }
+  }
 
   Future<void> setProductActive(String id, bool active) => isOnline
       ? onlineBilling.setProductActive(session!.token, id, active)
@@ -573,15 +606,20 @@ class AppController extends ChangeNotifier {
     return sale.invoiceId;
   }
 
-  Future<void> activate(String key) async {
-    session = await licenses.activate(key);
+  Future<void> completeGoogleSession(LicenseSession nextSession) async {
+    session = nextSession;
+    _paidPlanExpired = false;
     billingMode = BillingMode.offline;
     await billingModes.save(billingMode);
-    if (session != null) {
-      await database.initializeBusinessName(session!.customerName);
-    }
+    await database.initializeBusinessName(nextSession.customerName);
     _scheduleLicenseExpiry();
+    markDataChanged();
     notifyListeners();
+  }
+
+  Future<void> activate(String key) async {
+    final nextSession = await licenses.activate(key);
+    await completeGoogleSession(nextSession);
   }
 
   Future<void> validateLicense() async {
@@ -628,6 +666,7 @@ class AppController extends ChangeNotifier {
     await licenses.clearSession();
     await billingModes.save(BillingMode.offline);
     session = null;
+    _paidPlanExpired = false;
     billingMode = BillingMode.offline;
     onlineStatus = null;
     locked = false;
@@ -706,8 +745,9 @@ class _AvSmartbillingAppState extends State<AvSmartbillingApp>
         title: 'AV Smartbilling',
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),
-        home: widget.controller.session?.isActive == true
-            ? widget.controller.locked
+        home: (widget.controller.session?.isActive == true ||
+                widget.controller.paidPlanExpired)
+            ? (widget.controller.locked && !widget.controller.paidPlanExpired)
                   ? AppLockScreen(controller: widget.controller)
                   : HomeShell(controller: widget.controller)
             : ActivationScreen(controller: widget.controller),

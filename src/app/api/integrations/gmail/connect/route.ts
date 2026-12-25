@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { getBillingAccess } from "@/lib/billing-access";
+import { isLicensePaidSyncAllowed } from "@/lib/client-google-auth";
 import {
   buildGoogleGmailAuthUrl,
   createGmailOAuthState,
@@ -56,6 +58,13 @@ export async function GET(request: Request) {
   if (mobileToken) {
     try {
       const payload = verifyMobileGmailConnectToken(mobileToken);
+      const allowed = await isLicensePaidSyncAllowed(payload.licenseId);
+      if (!allowed) {
+        throw new GmailIntegrationError(
+          "Swiggy & Zomato Gmail Sync is available on paid plans only.",
+          403,
+        );
+      }
       const state = createGmailOAuthState(payload.businessId, "mobile");
       const redirectUri = resolveGmailRedirectUri(request);
       const authUrl = buildGoogleGmailAuthUrl({ redirectUri, state });
@@ -72,6 +81,13 @@ export async function GET(request: Request) {
 
   const origin = resolveRequestOrigin(request);
   try {
+    const access = await getBillingAccess();
+    if (access && (access.isFreePlan || !access.allowOnlineBilling)) {
+      throw new GmailIntegrationError(
+        "Swiggy & Zomato Gmail Sync is available on paid plans only. Upgrade to unlock.",
+        403,
+      );
+    }
     const { businessId } = await resolveWebBusinessForGmail();
     const state = createGmailOAuthState(businessId, "web");
     const redirectUri = resolveGmailRedirectUri(request);

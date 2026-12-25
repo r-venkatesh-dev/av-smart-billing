@@ -73,7 +73,42 @@ function initializeBillingName(customerName) {
 }
 
 function registerIpc() {
-  expose("app:bootstrap", () => ({ license: licenses.status(), device: getDeviceIdentity(), business: database.getBusiness(), security: preferences.status() }), { licenseRequired: false });
+  expose("app:bootstrap", () => ({ applicationUrl: readApplicationUrl(), license: licenses.status(), device: getDeviceIdentity(), business: database.getBusiness(), security: preferences.status() }), { licenseRequired: false });
+  expose("auth:google-start", async () => {
+    const identity = getDeviceIdentity();
+    const res = await cloud.startGoogleLoginSession({
+      client: "DESKTOP",
+      deviceFingerprint: identity.deviceFingerprint,
+      deviceName: identity.deviceName,
+    });
+    await shell.openExternal(res.connectUrl);
+    return { sessionId: res.sessionId, connectUrl: res.connectUrl };
+  }, { licenseRequired: false });
+  expose("auth:google-poll", async (input) => {
+    const sessionId = String(input?.sessionId || "").trim();
+    if (!sessionId) throw new Error("Missing sign-in session ID.");
+    const res = await cloud.pollGoogleLoginSession(sessionId);
+    if (res.status === "COMPLETED" && res.grant && res.signed) {
+      const previous = licenses.read();
+      licenses.saveActivation(res, getDeviceIdentity().deviceFingerprint, null, previous);
+      preferences.record("LICENSE_ACTIVATED", res.grant.planName);
+      database.ensureBusinessName(res.grant.customerName);
+      return { status: "COMPLETED", license: licenses.status() };
+    }
+    return res;
+  }, { licenseRequired: false });
+  expose("auth:logout", () => {
+    licenses.clearSession();
+    return { ok: true };
+  }, { licenseRequired: false });
+  expose("app:open-external", async (input) => {
+    const target = String(input?.url || "").trim();
+    if (target.startsWith("https://") || target.startsWith("http://localhost")) {
+      await shell.openExternal(target);
+      return { opened: true };
+    }
+    throw new Error("Blocked unsupported external URL.");
+  }, { licenseRequired: false });
   expose("license:activate", async (input) => {
     const identity = getDeviceIdentity();
     const licenseKey = String(input.licenseKey || "").trim().toUpperCase();
@@ -97,7 +132,16 @@ function registerIpc() {
   expose("billing:delete-customer", (input) => database.deleteCustomer(input.id));
   expose("billing:products", () => database.listProducts());
   expose("billing:generate-sku", () => database.generateSku());
-  expose("billing:save-product", (input) => database.saveProduct(input));
+  expose("billing:save-product", (input) => {
+    const lic = licenses.status();
+    if (!input?.id && lic.maxProducts != null) {
+      const existingCount = database.listProducts().length;
+      if (existingCount >= lic.maxProducts) {
+        throw new Error(`Free Starter plan allows up to ${lic.maxProducts} products. Upgrade to a paid plan to add more products.`);
+      }
+    }
+    return database.saveProduct(input);
+  });
   expose("billing:delete-product", (input) => database.deleteProduct(input.id));
   expose("billing:inventory", () => database.inventory());
   expose("billing:adjust-stock", (input) => database.adjustStock(input));
@@ -187,7 +231,8 @@ function registerIpc() {
     const filePath = selected.filePaths[0];
     const items = await excel.parseProductsFile(filePath);
     if (!items.length) throw new Error("No data rows found in the selected Excel file.");
-    const result = database.bulkImportProducts(items);
+    const lic = licenses.status();
+    const result = database.bulkImportProducts(items, { maxProducts: lic.maxProducts ?? null });
     preferences.record("EXCEL_PRODUCTS_IMPORTED", `${result.addedCount} added, ${result.updatedCount} updated`);
     return { canceled: false, ...result };
   });
@@ -302,11 +347,17 @@ function registerIpc() {
 
   expose("cloud:status", async () => {
     const record = licenses.requireActive();
+    if (record.grant?.isFreePlan || record.grant?.allowCloudBackup === false) {
+      throw new Error("Cloud backup requires a paid plan.");
+    }
     const result = await cloud.listBackups(record.token);
     return { available: result.backups.length > 0, metadata: result.backups[0] || null, backups: result.backups };
   });
   expose("cloud:backup", async () => {
     const record = licenses.requireActive();
+    if (record.grant?.isFreePlan || record.grant?.allowCloudBackup === false) {
+      throw new Error("Cloud backup requires a paid plan.");
+    }
     const snapshot = database.exportSnapshot();
     const envelope = licenses.encryptSnapshot(snapshot);
     const counts = database.counts();
@@ -316,6 +367,9 @@ function registerIpc() {
   });
   expose("cloud:restore", async (input) => {
     const record = licenses.requireActive();
+    if (record.grant?.isFreePlan || record.grant?.allowCloudBackup === false) {
+      throw new Error("Cloud restore requires a paid plan.");
+    }
     const result = await cloud.pullBackup(record.token, input.id);
     const snapshot = licenses.decryptSnapshot(result.envelope);
     const backupDirectory = path.join(app.getPath("userData"), "backups");

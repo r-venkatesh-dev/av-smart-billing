@@ -78,7 +78,34 @@ export async function POST(request: Request) {
     }
     const protectedKey = await supabase.from("licenses").update({ license_key_ciphertext: encryptLicenseKey(key) }).eq("id", result?.license_id).is("license_key_ciphertext", null);
     if (protectedKey.error) throw new Error(protectedKey.error.message);
-    return Response.json({ ok: true, licenseKey: key, expiresAt }, { headers: { "Cache-Control": "no-store" } });
+
+    // Re-link any existing billing workspace (e.g. from Free Starter plan) to the newly purchased paid license.
+    if (result?.customer_id && result?.license_id) {
+      const siblingLicenses = await supabase
+        .from("licenses")
+        .select("id")
+        .eq("customer_id", result.customer_id)
+        .neq("id", result.license_id);
+      const siblingIds = (siblingLicenses.data ?? []).map((row) => row.id);
+      if (siblingIds.length > 0) {
+        const existingBiz = await supabase
+          .from("billing_businesses")
+          .select("id")
+          .in("license_id", siblingIds)
+          .eq("status", "ACTIVE")
+          .order("created_at")
+          .limit(1)
+          .maybeSingle();
+        if (existingBiz.data) {
+          await supabase
+            .from("billing_businesses")
+            .update({ license_id: result.license_id })
+            .eq("id", existingBiz.data.id);
+        }
+      }
+    }
+
+    return Response.json({ ok: true, licenseKey: key, expiresAt, licenseId: result?.license_id }, { headers: { "Cache-Control": "no-store" } });
   } catch (verificationError) {
     console.error("Subscription payment finalization failed", verificationError);
     return Response.json({ ok: false, message: "Payment was received but license creation needs attention. Please contact support and do not pay again." }, { status: 500 });

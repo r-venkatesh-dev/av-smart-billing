@@ -17,7 +17,19 @@ function verifyGrant(record) {
   const key = createPublicKey({ key: Buffer.from(record.publicKey, "base64url"), type: "spki", format: "der" });
   if (header.alg !== "EdDSA" || !verify(null, Buffer.from(`${parts[0]}.${parts[1]}`), key, Buffer.from(parts[2], "base64url"))) throw new Error("Stored license signature is invalid.");
   if (payload.type !== "av-smartbilling-license" || payload.iss !== record.issuer || payload.aud !== "av-smartbilling-desktop" || payload.deviceId !== record.grant?.deviceId) throw new Error("Stored license grant does not belong to this application.");
-  return { payload, validUntil: new Date(Number(payload.exp) * 1000).toISOString(), active: Number(payload.exp) * 1000 > Date.now() };
+
+  const isFreePlan = Boolean(record.grant?.isFreePlan ?? payload?.isFreePlan ?? false);
+  const jwtValid = Number(payload.exp) * 1000 > Date.now();
+  const planValid = !record.grant?.expiresAt || new Date(record.grant.expiresAt).getTime() > Date.now();
+  const active = isFreePlan ? true : (jwtValid && planValid);
+
+  return {
+    payload,
+    isFreePlan,
+    isPaidExpired: !isFreePlan && !active,
+    validUntil: new Date(Number(payload.exp) * 1000).toISOString(),
+    active,
+  };
 }
 
 function createLicenseStore({ userDataPath, safeStorage }) {
@@ -39,12 +51,22 @@ function createLicenseStore({ userDataPath, safeStorage }) {
     fs.writeFileSync(licensePath, encrypted.toString("base64"), { encoding: "utf8", mode: 0o600 });
   }
 
+  function clearSession() {
+    try {
+      if (fs.existsSync(licensePath)) fs.unlinkSync(licensePath);
+    } catch {
+      // Ignore cleanup errors on logout.
+    }
+  }
+
   function saveActivation(result, deviceFingerprint, licenseKey, previous) {
     if (!result?.grant || !result?.signed) throw new Error("Activation server returned an incomplete grant.");
     const backupKey = licenseKey
       ? createHash("sha256").update(`av-smartbilling-backup-v1:${licenseKey.replaceAll("-", "").toUpperCase()}`).digest("base64url")
-      : previous?.backupKey;
-    if (!backupKey) throw new Error("The backup encryption key is unavailable. Activate again with the license key.");
+      : result.backupKeySeed
+        ? createHash("sha256").update(`av-smartbilling-backup-seed-v1:${result.backupKeySeed}`).digest("base64url")
+        : previous?.backupKey;
+    if (!backupKey) throw new Error("The backup encryption key is unavailable. Please sign in again.");
     const record = {
       token: result.signed.token,
       publicKey: result.signed.publicKey,
@@ -63,12 +85,18 @@ function createLicenseStore({ userDataPath, safeStorage }) {
 
   function status() {
     const record = read();
-    if (!record) return { activated: false, active: false };
+    if (!record) return { activated: false, active: false, isPaidExpired: false };
     try {
       const verified = verifyGrant(record);
       return {
         activated: true,
         active: verified.active,
+        isFreePlan: verified.isFreePlan,
+        isPaidExpired: verified.isPaidExpired,
+        maxProducts: record.grant?.maxProducts ?? verified.payload?.maxProducts ?? null,
+        allowOnlineBilling: record.grant?.allowOnlineBilling ?? true,
+        allowCloudBackup: record.grant?.allowCloudBackup ?? true,
+        allowReportsExports: record.grant?.allowReportsExports ?? true,
         validUntil: verified.validUntil,
         customerName: record.grant.customerName,
         planName: record.grant.planName,
@@ -76,7 +104,7 @@ function createLicenseStore({ userDataPath, safeStorage }) {
         deviceId: record.grant.deviceId,
       };
     } catch (error) {
-      return { activated: false, active: false, error: error.message };
+      return { activated: false, active: false, isPaidExpired: false, error: error.message };
     }
   }
 
@@ -84,7 +112,7 @@ function createLicenseStore({ userDataPath, safeStorage }) {
     const record = read();
     if (!record) throw new Error("Activate this installation first.");
     const verified = verifyGrant(record);
-    if (!verified.active) throw new Error("Online license validation is required before billing can continue.");
+    if (!verified.active) throw new Error("Your paid plan has expired. Please sign in again to renew or switch to Free Starter.");
     return record;
   }
 
@@ -107,11 +135,11 @@ function createLicenseStore({ userDataPath, safeStorage }) {
       const compressed = Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext, "base64url")), decipher.final()]);
       return JSON.parse(zlib.gunzipSync(compressed).toString("utf8"));
     } catch {
-      throw new Error("Cloud backup could not be decrypted with this license. Activate using the original license key.");
+      throw new Error("Cloud backup could not be decrypted with this license. Activate using the original key.");
     }
   }
 
-  return { read, saveActivation, status, requireActive, encryptSnapshot, decryptSnapshot };
+  return { read, saveActivation, clearSession, status, requireActive, encryptSnapshot, decryptSnapshot };
 }
 
 module.exports = { createLicenseStore };

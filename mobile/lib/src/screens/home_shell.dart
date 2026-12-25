@@ -37,17 +37,79 @@ class _HomeShellState extends State<HomeShell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   int index = 0;
   bool switchingMode = false;
-
+  bool _showingPaidExpiredDialog = false;
 
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onControllerChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.controller.paidPlanExpired) {
+        unawaited(_showPaidPlanExpiredModal());
+        return;
+      }
       if (widget.controller.isOnline) {
         _checkOnlineMode();
       }
       _checkAutoUpdate();
     });
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (widget.controller.paidPlanExpired && !_showingPaidExpiredDialog && mounted) {
+      unawaited(_showPaidPlanExpiredModal());
+    }
+  }
+
+  Future<void> _showPaidPlanExpiredModal() async {
+    if (_showingPaidExpiredDialog || !mounted) return;
+    final currentSession = widget.controller.session;
+    if (currentSession == null || currentSession.isFreePlan) return;
+    _showingPaidExpiredDialog = true;
+
+    final expiryStr = currentSession.expiresAt.toLocal().toString().substring(0, 10);
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => PopScope(
+        canPop: false,
+        child: AppDialog(
+          icon: Icons.warning_amber_rounded,
+          title: const Text('Paid Plan Expired'),
+          content: Text(
+            'Your ${currentSession.planName} plan for ${currentSession.customerName} expired on $expiryStr.\n\n'
+            'Subscribe to a new plan to keep Online Billing, Cloud Backup, and Swiggy/Zomato Gmail Sync, or sign in again with Google to continue on Free Starter (offline POS, local invoices, reports, up to 50 products).',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                Navigator.of(dialogContext).pop();
+                await widget.controller.changeActivationKey();
+              },
+              child: const Text('Sign Out & Sign In'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.of(dialogContext).pop();
+                await launchUrl(
+                  Uri.parse('https://av-smart-billing.vercel.app/subscribe'),
+                  mode: LaunchMode.externalApplication,
+                );
+                await widget.controller.changeActivationKey();
+              },
+              child: const Text('Subscribe / Choose Plan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    _showingPaidExpiredDialog = false;
   }
 
   Future<void> _checkAutoUpdate() async {

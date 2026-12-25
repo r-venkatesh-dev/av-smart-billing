@@ -15,6 +15,8 @@ export interface LicenseGrant {
   allowOnlineBilling: boolean;
   allowCloudBackup: boolean;
   allowReportsExports: boolean;
+  isFreePlan?: boolean;
+  maxProducts?: number | null;
 }
 
 export type LicenseClient = "DESKTOP" | "MOBILE";
@@ -45,6 +47,8 @@ export async function signLicenseGrant(grant: LicenseGrant, client: LicenseClien
     allowOnlineBilling: grant.allowOnlineBilling,
     allowCloudBackup: grant.allowCloudBackup,
     allowReportsExports: grant.allowReportsExports,
+    isFreePlan: grant.isFreePlan === true,
+    maxProducts: typeof grant.maxProducts === "number" ? grant.maxProducts : null,
     licenseExpiresAt: grant.expiresAt,
   })
     .setProtectedHeader({ alg: "EdDSA", kid: env.LICENSE_SIGNING_KEY_ID, typ: "JWT" })
@@ -63,5 +67,42 @@ export async function verifyLicenseGrant(token: string, client: LicenseClient = 
   const env = getServerEnv();
   const { payload } = await jwtVerify(token, createPublicKey(privateKey()), { issuer: env.LICENSE_ISSUER, audience: audienceFor(client), algorithms: ["EdDSA"] });
   if (payload.type !== "av-smartbilling-license" || !payload.licenseId || !payload.deviceId || !payload.customerName || !payload.planName || !payload.licenseExpiresAt) throw new Error("Invalid license grant");
-  return { licenseId: String(payload.licenseId), deviceId: String(payload.deviceId), customerName: String(payload.customerName), planName: String(payload.planName), expiresAt: String(payload.licenseExpiresAt), validationWindowDays: 0, maxDevices: Number(payload.maxDevices), allowOnlineBilling: payload.allowOnlineBilling !== false, allowCloudBackup: payload.allowCloudBackup !== false, allowReportsExports: payload.allowReportsExports !== false };
+  return {
+    licenseId: String(payload.licenseId),
+    deviceId: String(payload.deviceId),
+    customerName: String(payload.customerName),
+    planName: String(payload.planName),
+    expiresAt: String(payload.licenseExpiresAt),
+    validationWindowDays: 0,
+    maxDevices: Number(payload.maxDevices),
+    allowOnlineBilling: payload.allowOnlineBilling !== false,
+    allowCloudBackup: payload.allowCloudBackup !== false,
+    allowReportsExports: payload.allowReportsExports !== false,
+    isFreePlan: payload.isFreePlan === true,
+    maxProducts: typeof payload.maxProducts === "number" ? payload.maxProducts : null,
+  };
+}
+
+export function readUnverifiedGrantMeta(token: string): {
+  licenseId: string;
+  customerName: string;
+  planName: string;
+  expiresAt: string;
+  isFreePlan: boolean;
+} | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as Record<string, unknown>;
+    if (payload.type !== "av-smartbilling-license" || !payload.licenseId || !payload.licenseExpiresAt) return null;
+    return {
+      licenseId: String(payload.licenseId),
+      customerName: String(payload.customerName ?? ""),
+      planName: String(payload.planName ?? ""),
+      expiresAt: String(payload.licenseExpiresAt),
+      isFreePlan: payload.isFreePlan === true,
+    };
+  } catch {
+    return null;
+  }
 }

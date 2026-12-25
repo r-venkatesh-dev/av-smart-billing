@@ -11,6 +11,8 @@ class LicenseSession {
     required this.allowOnlineBilling,
     required this.allowCloudBackup,
     required this.allowReportsExports,
+    this.isFreePlan = false,
+    this.maxProducts,
   });
 
   final String token;
@@ -24,9 +26,12 @@ class LicenseSession {
   final bool allowOnlineBilling;
   final bool allowCloudBackup;
   final bool allowReportsExports;
+  final bool isFreePlan;
+  final int? maxProducts;
 
   bool get isExpired =>
-      !DateTime.now().isBefore(expiresAt) || !DateTime.now().isBefore(validUntil);
+      !isFreePlan &&
+      (!DateTime.now().isBefore(expiresAt) || !DateTime.now().isBefore(validUntil));
 
   bool get isActive => !isExpired;
   Map<String, Object?> toJson() => {
@@ -41,6 +46,8 @@ class LicenseSession {
     'allowOnlineBilling': allowOnlineBilling,
     'allowCloudBackup': allowCloudBackup,
     'allowReportsExports': allowReportsExports,
+    'isFreePlan': isFreePlan,
+    'maxProducts': maxProducts,
   };
   factory LicenseSession.fromJson(Map<String, dynamic> json) => LicenseSession(
     token: json['token'] as String,
@@ -54,6 +61,8 @@ class LicenseSession {
     allowOnlineBilling: json['allowOnlineBilling'] as bool? ?? true,
     allowCloudBackup: json['allowCloudBackup'] as bool? ?? true,
     allowReportsExports: json['allowReportsExports'] as bool? ?? true,
+    isFreePlan: json['isFreePlan'] as bool? ?? false,
+    maxProducts: (json['maxProducts'] as num?)?.toInt(),
   );
 }
 

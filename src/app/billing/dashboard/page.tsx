@@ -15,13 +15,14 @@ import { PageHeader, StatusBadge } from "@/components/ui";
 import { WorkspaceRequired } from "@/components/workspace-required";
 import { getBillingBusiness, getBillingDashboard } from "@/data/billing";
 import { formatDate, formatMoney } from "@/lib/format";
+import { getBillingAccess } from "@/lib/billing-access";
 import { getGmailConnectionStatus } from "@/lib/gmail-oauth";
 import { syncGmailOrdersIfDue } from "@/lib/gmail-orders";
 
 export const metadata = { title: "Billing dashboard" };
 
 export default async function BillingDashboardPage() {
-  const existingBusiness = await getBillingBusiness();
+  const [access, existingBusiness] = await Promise.all([getBillingAccess(), getBillingBusiness()]);
   if (!existingBusiness) {
     return (
       <div className="space-y-7">
@@ -35,7 +36,10 @@ export default async function BillingDashboardPage() {
     );
   }
 
-  await syncGmailOrdersIfDue(existingBusiness.id);
+  const canUseGmailSync = Boolean(access && !access.isFreePlan && access.allowOnlineBilling);
+  if (canUseGmailSync) {
+    await syncGmailOrdersIfDue(existingBusiness.id);
+  }
   const [dashboard, gmailStatus] = await Promise.all([
     getBillingDashboard(),
     getGmailConnectionStatus(existingBusiness.id),
@@ -142,17 +146,26 @@ export default async function BillingDashboardPage() {
                 Order channels &amp; Gmail sync
               </h2>
               <p className="mt-0.5 text-xs text-[#667085]">
-                {gmailStatus.connected
-                  ? `Linked to ${gmailStatus.email}${
-                      gmailStatus.lastSyncedAt
-                        ? ` · Last synced ${new Date(gmailStatus.lastSyncedAt).toLocaleString("en-IN")}`
-                        : ""
-                    }`
-                  : "Connect your store Gmail in Settings to auto-import Swiggy & Zomato orders into Invoices and Reports."}
+                {!canUseGmailSync
+                  ? "Swiggy & Zomato Gmail Sync is included with paid plans. Upgrade to auto-import delivery orders."
+                  : gmailStatus.connected
+                    ? `Linked to ${gmailStatus.email}${
+                        gmailStatus.lastSyncedAt
+                          ? ` · Last synced ${new Date(gmailStatus.lastSyncedAt).toLocaleString("en-IN")}`
+                          : ""
+                      }`
+                    : "Connect your store Gmail in Settings to auto-import Swiggy & Zomato orders into Invoices and Reports."}
               </p>
             </div>
           </div>
-          {gmailStatus.connected ? (
+          {!canUseGmailSync ? (
+            <Link
+              href="/subscribe"
+              className="focus-ring inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#004d40] px-4 text-[10px] font-bold uppercase tracking-[.1em] text-white hover:opacity-95"
+            >
+              Upgrade to Paid Plan
+            </Link>
+          ) : gmailStatus.connected ? (
             <GmailSyncButton />
           ) : (
             <Link

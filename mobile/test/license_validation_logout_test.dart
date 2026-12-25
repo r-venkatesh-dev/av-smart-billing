@@ -177,7 +177,7 @@ void main() {
     expect(mockLicenses.cleared, isTrue);
   });
 
-  test('checkLicenseExpiry auto-logs out when license is expired', () async {
+  test('checkLicenseExpiry marks paidPlanExpired when paid license is expired and preserves session for modal', () async {
     final mockLicenses = MockLicenseService();
 
     final controller = AppController.forTesting(
@@ -194,9 +194,46 @@ void main() {
       ),
     );
 
-    expect(controller.session, isNotNull);
+    expect(controller.paidPlanExpired, isFalse);
     await controller.checkLicenseExpiry();
+    expect(controller.paidPlanExpired, isTrue);
+    await controller.changeActivationKey();
     expect(controller.session, isNull);
+    expect(controller.paidPlanExpired, isFalse);
     expect(mockLicenses.cleared, isTrue);
+  });
+
+  test('free plan session never expires on checkLicenseExpiry', () async {
+    final mockLicenses = MockLicenseService();
+    final freeSession = LicenseSession(
+      token: 'h.p.s',
+      publicKey: 'key',
+      issuer: 'issuer',
+      deviceId: 'dev-1',
+      customerName: 'Free Store',
+      planName: 'Free Starter',
+      expiresAt: DateTime.utc(2099, 12, 31),
+      validUntil: DateTime.now().subtract(const Duration(days: 1)),
+      allowOnlineBilling: false,
+      allowCloudBackup: false,
+      allowReportsExports: true,
+      isFreePlan: true,
+      maxProducts: 50,
+    );
+
+    final controller = AppController.forTesting(
+      database: FakeDatabase(),
+      licenses: mockLicenses,
+      security: FakeSecurityService(),
+      lowStockNotifications: FakeLowStockService(),
+      billingModes: FakeBillingModeService(),
+      onlineBilling: FakeOnlineBillingService(),
+      billingMode: BillingMode.offline,
+      session: freeSession,
+    );
+
+    await controller.checkLicenseExpiry();
+    expect(controller.paidPlanExpired, isFalse);
+    expect(controller.session?.isActive, isTrue);
   });
 }

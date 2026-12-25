@@ -1,59 +1,92 @@
 import Link from "next/link";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
-import { ClientLoginForm } from "@/app/login/client-login-form";
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { BrandLogo } from "@/components/brand-logo";
+import { ClientLoginForm } from "@/app/login/client-login-form";
+import { getBillingAccess } from "@/lib/billing-access";
+import { verifyRegistrationToken } from "@/lib/client-google-auth";
 
-export const metadata = { title: "Client Sign in | AV Smartbilling" };
+export const metadata = { title: "Sign in" };
 
-export default async function LoginPage({ searchParams }: PageProps<"/login">) {
-  const { reason } = await searchParams;
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    register?: string;
+    error?: string;
+    reason?: string;
+    next?: string;
+  }>;
+}) {
+  await connection();
+  const params = await searchParams;
+  const rawRegisterToken = params.register?.trim() ?? "";
+  const errorParam = params.error?.trim() ?? null;
+  const reason = params.reason?.trim() ?? null;
+  const nextPath = params.next?.trim() || "/billing/dashboard";
+
+  if (!rawRegisterToken) {
+    const access = await getBillingAccess();
+    if (access) {
+      redirect("/billing/dashboard");
+    }
+  }
+
+  let registration: { token: string; email: string; name: string } | null = null;
+  let tokenError: string | null = null;
+
+  if (rawRegisterToken) {
+    try {
+      const payload = verifyRegistrationToken(rawRegisterToken);
+      registration = {
+        token: rawRegisterToken,
+        email: payload.email,
+        name: payload.name,
+      };
+    } catch (error) {
+      tokenError = error instanceof Error ? error.message : "Registration link expired. Please sign in with Google again.";
+    }
+  }
+
+  const reasonBanner =
+    reason === "paid-expired"
+      ? "Signed out because your paid plan expired. Sign in again with Google to renew or continue on Free Starter."
+      : reason === "session-required"
+        ? "Sign in with Google or your license key to access your Billing Desk."
+        : null;
 
   return (
-    <main className="relative flex min-h-screen flex-col items-center justify-center bg-[#f4f6f5] px-4 py-8">
-      <div className="w-full max-w-[400px]">
-        <Link
-          href="/"
-          className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#667085] hover:text-[#057c73]"
-        >
-          <ArrowLeft size={14} />
-          Back to home
-        </Link>
-
-        <section className="rounded-2xl border border-[#dfe5e3] bg-white p-6 shadow-[0_14px_40px_rgba(15,23,42,0.06)] sm:p-7">
-          <div className="flex items-center gap-3 border-b border-[#edf1f0] pb-4">
-            <BrandLogo size={36} />
-            <div>
-              <p className="text-sm font-bold leading-4 text-[#172034]">
+    <main className="min-h-screen bg-gradient-to-br from-slate-50 via-teal-50/35 to-slate-100 px-4 py-6 flex items-center justify-center">
+      <div className="w-full max-w-[410px] space-y-4">
+        <div className="flex flex-col items-center text-center">
+          <Link href="/" className="inline-flex items-center gap-2.5 rounded-xl focus:outline-none">
+            <BrandLogo size={38} />
+            <div className="text-left">
+              <strong className="block font-serif text-lg font-semibold leading-tight text-slate-900">
                 AV Smartbilling
-              </p>
-              <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[.15em] text-[#057c73]">
-                Client Billing Desk
-              </p>
+              </strong>
+              <span className="block text-[10px] font-semibold uppercase tracking-[.16em] text-[#057c73]">
+                Store Billing Desk
+              </span>
             </div>
-          </div>
+          </Link>
+        </div>
 
-          <div className="mt-5 mb-5">
-            <h1 className="text-xl font-bold tracking-tight text-[#172034]">
-              Sign in with license key
-            </h1>
-            <p className="mt-1 text-xs leading-5 text-[#667085]">
-              Enter your store&apos;s active license key to open POS, invoices, Gmail orders, and reports.
-            </p>
-          </div>
-
-          {reason === "session-required" ? (
-            <p className="mb-4 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
-              Your workspace session expired. Enter your license key or resume your saved session.
-            </p>
-          ) : null}
-
-          <ClientLoginForm />
-
-          <div className="mt-4 flex items-center gap-2 rounded-xl bg-[#f7fbfa] px-3 py-2 text-[11px] text-[#5f6663]">
-            <ShieldCheck size={14} className="shrink-0 text-[#057c73]" />
-            <span>Encrypted Ed25519 license verification · Store-isolated workspace</span>
-          </div>
+        <section className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xl shadow-slate-900/5">
+          <ClientLoginForm
+            nextPath={nextPath}
+            initialError={tokenError ?? errorParam}
+            initialNotice={reasonBanner}
+            registration={registration}
+          />
         </section>
+
+        <p className="text-center text-xs text-slate-500">
+          Need paid multi-channel billing?{" "}
+          <Link href="/subscribe" className="font-semibold text-[#057c73] hover:underline">
+            Explore Paid Plans
+          </Link>
+        </p>
       </div>
     </main>
   );

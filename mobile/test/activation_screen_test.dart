@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('renders ActivationScreen with free trial button', (tester) async {
+  testWidgets('renders ActivationScreen with Google sign-in and license fallback', (tester) async {
     final widget = MaterialApp(
       home: ActivationScreen(controller: FakeAppController()),
     );
@@ -12,9 +12,14 @@ void main() {
     await tester.pumpWidget(widget);
 
     expect(find.text('AV Smartbilling'), findsOneWidget);
-    expect(find.text('Activate this device'), findsOneWidget);
-    expect(find.text("Don't have a key?"), findsOneWidget);
-    expect(find.text('Start Free Trial'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Sign in with license key instead'), findsOneWidget);
+    expect(find.text('Activate License Key'), findsNothing);
+
+    await tester.tap(find.text('Sign in with license key instead'));
+    await tester.pump();
+
+    expect(find.text('Activate License Key'), findsOneWidget);
   });
 }
 

@@ -1,3 +1,4 @@
+import { isLicensePaidSyncAllowed } from "@/lib/client-google-auth";
 import {
   createMobileGmailConnectToken,
   getGoogleOAuthConfig,
@@ -18,6 +19,12 @@ export async function POST(request: Request) {
       );
     }
     const resolved = await resolveMobileBusinessForGmail(request);
+    if (!(await isLicensePaidSyncAllowed(resolved.licenseId))) {
+      throw new GmailIntegrationError(
+        "Swiggy & Zomato Gmail Sync is available on paid plans only.",
+        403,
+      );
+    }
     const token = createMobileGmailConnectToken({
       businessId: resolved.businessId,
       licenseId: resolved.licenseId,

@@ -328,11 +328,12 @@ function createBillingDatabase(databasePath) {
     return { mode: "deleted", message: "Product permanently deleted." };
   });
 
-  const bulkImportProducts = db.transaction((rows) => {
+  const bulkImportProducts = db.transaction((rows, options = {}) => {
     let addedCount = 0;
     let updatedCount = 0;
     const errors = [];
     const existingProducts = db.prepare("select * from products").all();
+    const maxProducts = options && options.maxProducts != null ? Number(options.maxProducts) : null;
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
@@ -385,6 +386,10 @@ function createBillingDatabase(databasePath) {
       }
 
       const timestamp = now();
+      if (!existing && maxProducts !== null && existingProducts.length >= maxProducts) {
+        errors.push(`Row ${rowNum} ("${name}"): Free Starter plan allows up to ${maxProducts} products. Upgrade to add more.`);
+        continue;
+      }
       const id = existing ? existing.id : randomUUID();
       const sku = rawSku || (existing ? existing.sku : `AV-${Date.now().toString().slice(-6)}-${addedCount + 1}`);
 
@@ -471,6 +476,10 @@ function createBillingDatabase(databasePath) {
       }
 
       const timestamp = now();
+      if (!existing && maxProducts !== null && existingProducts.length >= maxProducts) {
+        errors.push(`Row ${rowNum} ("${name}"): Free Starter plan allows up to ${maxProducts} products. Upgrade to add more.`);
+        continue;
+      }
       const id = existing ? existing.id : randomUUID();
       const values = {
         id,

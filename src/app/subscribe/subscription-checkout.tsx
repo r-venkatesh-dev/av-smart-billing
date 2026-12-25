@@ -114,14 +114,18 @@ export function SubscriptionCheckout({
   plans,
   plansUnavailable,
   initialPlanId,
+  initialDetails,
+  hasActiveWebSession = false,
 }: {
   plans: Plan[];
   plansUnavailable: boolean;
   initialPlanId?: string;
+  initialDetails?: Partial<Details>;
+  hasActiveWebSession?: boolean;
 }) {
   const router = useRouter();
   const [step, setStep] = useState<"DETAILS" | "PLAN" | "SUCCESS">("DETAILS");
-  const [details, setDetails] = useState<Details>(emptyDetails);
+  const [details, setDetails] = useState<Details>({ ...emptyDetails, ...initialDetails });
   const [selectedPlanId, setSelectedPlanId] = useState(initialPlanId ?? "");
   const [isFirstTimeCustomer, setIsFirstTimeCustomer] = useState<boolean | null>(null);
   const [hasUsedFreeTrial, setHasUsedFreeTrial] = useState<boolean | null>(null);
@@ -338,6 +342,7 @@ export function SubscriptionCheckout({
             });
             const result = (await verification.json()) as {
               message?: string;
+              licenseId?: string;
               licenseKey?: string;
               expiresAt?: string;
             };
@@ -348,6 +353,13 @@ export function SubscriptionCheckout({
               );
               setBusy(false);
               return;
+            }
+            if (hasActiveWebSession && result.licenseId) {
+              await fetch("/api/auth/refresh-web-session", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ licenseId: result.licenseId }),
+              }).catch(() => null);
             }
             setLicenseKey(result.licenseKey);
             setLicenseExpiresAt(result.expiresAt ?? "");

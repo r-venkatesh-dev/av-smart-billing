@@ -1038,9 +1038,22 @@ class _SettingsScreenState extends State<SettingsScreen>
               children: [
                 _buildInfoRow('Licensed To', session.customerName),
                 const SizedBox(height: 8),
-                _buildInfoRow('Plan Expiry Date', expiryStr),
+                _buildInfoRow(
+                  'Plan Expiry Date',
+                  session.isFreePlan ? 'Unlimited' : expiryStr,
+                ),
                 const SizedBox(height: 8),
-                _buildInfoRow('Offline Access Until', validStr),
+                _buildInfoRow(
+                  'Offline Access Until',
+                  session.isFreePlan ? 'Unlimited' : validStr,
+                ),
+                if (session.maxProducts != null) ...[
+                  const SizedBox(height: 8),
+                  _buildInfoRow(
+                    'Product Limit',
+                    'Up to ${session.maxProducts} products',
+                  ),
+                ],
                 const SizedBox(height: 8),
                 _buildInfoRow(
                   'Cloud Backup',
@@ -1324,6 +1337,84 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _buildGmailCard(LicenseSession session) {
+    if (session.isFreePlan || !session.allowOnlineBilling) {
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xffe2e8f0)),
+        ),
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xfffef3c7),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.lock_outline_rounded,
+                    color: Color(0xffb45309),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'GMAIL ORDER SYNC',
+                    style: TextStyle(
+                      fontSize: 12,
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xff004d40),
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xfffef3c7),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Text(
+                    'Paid Plan',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xff92400e),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Swiggy & Zomato Gmail Sync, Online Billing, and Cloud Backup are included with paid plans. Upgrade to unlock automated delivery order import.',
+              style: TextStyle(fontSize: 12.5, height: 1.45, color: Color(0xff475569)),
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: () => launchUrl(
+                Uri.parse('https://av-smart-billing.vercel.app/subscribe'),
+                mode: LaunchMode.externalApplication,
+              ),
+              icon: const Icon(Icons.upgrade_rounded, size: 18),
+              label: const Text('Upgrade to Paid Plan'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xff004d40),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final status = gmailStatus;
     final isLinked = status?.isLinked == true;
     final isConnected = status?.connected == true;

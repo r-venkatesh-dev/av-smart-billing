@@ -1,22 +1,33 @@
 import { SubscriptionCheckout } from "@/app/subscribe/subscription-checkout";
 import { PublicSite } from "@/components/public-site";
+import { getBillingAccess } from "@/lib/billing-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizePlanOffers } from "@/lib/discounts";
 
-export const metadata = { title: "Purchase activation key" };
+export const metadata = { title: "Choose a plan" };
 export const dynamic = "force-dynamic";
 
 export default async function SubscribePage({ searchParams }: PageProps<"/subscribe">) {
   const requestedPlan = (await searchParams).plan;
   const supabase = createAdminClient();
-  const { data, error } = await supabase
-    .from("plans")
-    .select("*")
-    .or("status.eq.ACTIVE,is_publicly_visible.eq.true")
-    .order("price_in_paise");
+  const [plansRes, billingAccess] = await Promise.all([
+    supabase
+      .from("plans")
+      .select("*")
+      .or("status.eq.ACTIVE,is_publicly_visible.eq.true")
+      .order("price_in_paise"),
+    getBillingAccess(),
+  ]);
+  const { data, error } = plansRes;
   const plans = error
     ? []
-    : (data ?? []).filter((plan) => plan.status === "ACTIVE" || (plan.status === "INACTIVE" && plan.is_publicly_visible)).map((plan) => ({
+    : (data ?? [])
+        .filter(
+          (plan) =>
+            !(plan as Record<string, unknown>).is_free_plan &&
+            (plan.status === "ACTIVE" || (plan.status === "INACTIVE" && plan.is_publicly_visible)),
+        )
+        .map((plan) => ({
         id: plan.id,
         name: plan.name,
         description: plan.description,
@@ -38,24 +49,62 @@ export default async function SubscribePage({ searchParams }: PageProps<"/subscr
         ),
       }));
 
+  let initialDetails: {
+    companyName: string;
+    contactPerson: string;
+    email: string;
+    phone: string;
+    gstin: string;
+    address: string;
+  } | undefined;
+
+  if (billingAccess?.licenseId) {
+    const licRes = await supabase
+      .from("licenses")
+      .select("customer_id")
+      .eq("id", billingAccess.licenseId)
+      .maybeSingle();
+    if (licRes.data?.customer_id) {
+      const custRes = await supabase
+        .from("customers")
+        .select("company_name, contact_person, email, phone, gstin, address")
+        .eq("id", licRes.data.customer_id)
+        .maybeSingle();
+      if (custRes.data) {
+        initialDetails = {
+          companyName: custRes.data.company_name ?? "",
+          contactPerson: custRes.data.contact_person ?? "",
+          email: custRes.data.email ?? "",
+          phone: custRes.data.phone ?? "",
+          gstin: custRes.data.gstin ?? "",
+          address: custRes.data.address ?? "",
+        };
+      }
+    }
+  }
+
   const initialPlanId = typeof requestedPlan === "string" && plans.some((plan) => plan.id === requestedPlan && plan.purchasable) ? requestedPlan : undefined;
   return (
     <PublicSite>
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-5 sm:py-8">
         <div className="mb-5 max-w-3xl">
           <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#057c73]">
-            Get your activation key
+            Upgrade or renew plan
           </p>
           <h1 className="mt-2 text-3xl tracking-[-.035em] sm:text-4xl">
             Start billing with confidence.
           </h1>
-          <p className="mt-2 text-sm leading-6 text-[#6d716f]"> 
-            Enter your shop details and choose a plan. Free plans generate the
-            activation key directly; paid plans continue through secure Razorpay
-            checkout. Your key will be shown only once.
+          <p className="mt-2 text-sm leading-6 text-[#6d716f]">
+            Choose a paid plan with online billing, cloud backup, Swiggy &amp; Zomato Gmail sync, and unlimited products. Your plan activates automatically when you sign in with the same email.
           </p>
         </div>
-        <SubscriptionCheckout plans={plans} plansUnavailable={Boolean(error)} initialPlanId={initialPlanId} />
+        <SubscriptionCheckout
+          plans={plans}
+          plansUnavailable={Boolean(error)}
+          initialPlanId={initialPlanId}
+          initialDetails={initialDetails}
+          hasActiveWebSession={Boolean(billingAccess?.licenseId)}
+        />
       </section>
     </PublicSite>
   );

@@ -3,7 +3,9 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 const channels = new Set([
   "app:bootstrap",
+  "auth:google-start", "auth:google-poll", "auth:logout",
   "license:activate", "license:validate",
+  "app:open-external",
   "billing:dashboard",
   "billing:customers", "billing:save-customer", "billing:delete-customer",
   "billing:products", "billing:generate-sku", "billing:save-product", "billing:delete-product",
