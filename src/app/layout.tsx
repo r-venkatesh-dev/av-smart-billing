@@ -7,6 +7,9 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://av-smart-billing.vercel.app"),
   title: { default: "AV Smartbilling", template: "%s | AV Smartbilling" },
   description: "Configurable, offline-first billing and license management.",
+  verification: {
+    google: "D_GZrD7im37Tge6Qd1DIiKFJYXRjDYQmrHXOj9giQ4o",
+  },
   openGraph: {
     title: "AV Smartbilling",
     description: "Configurable, offline-first billing and license management.",
