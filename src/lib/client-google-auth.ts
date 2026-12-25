@@ -148,8 +148,23 @@ export function verifyRegistrationToken(token: string): GoogleRegistrationTokenP
   }
 }
 
-export function buildGoogleLoginUrl(input: { redirectUri: string; state: string }): string {
+export function requireGoogleLoginConfig() {
   const config = getGoogleOAuthConfig();
+  if (
+    !config.configured ||
+    config.clientId.includes("your-google-oauth-client-id") ||
+    config.clientSecret.includes("your-google-oauth-client-secret")
+  ) {
+    throw new ClientGoogleAuthError(
+      "Google OAuth is not configured on this server. Add GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET in your deployment environment variables and redeploy.",
+      503,
+    );
+  }
+  return config;
+}
+
+export function buildGoogleLoginUrl(input: { redirectUri: string; state: string }): string {
+  const config = requireGoogleLoginConfig();
   const params = new URLSearchParams({
     client_id: config.clientId,
     redirect_uri: input.redirectUri,
@@ -165,7 +180,7 @@ export async function exchangeGoogleLoginCode(input: {
   code: string;
   redirectUri: string;
 }): Promise<GoogleUserIdentity> {
-  const config = getGoogleOAuthConfig();
+  const config = requireGoogleLoginConfig();
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },

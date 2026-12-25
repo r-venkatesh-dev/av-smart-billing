@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { ClientGoogleAuthError, requireGoogleLoginConfig } from "@/lib/client-google-auth";
 import { resolveRequestOrigin } from "@/lib/gmail-oauth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -13,6 +14,7 @@ const createSessionSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    requireGoogleLoginConfig();
     const body = await request.json().catch(() => null);
     const parsed = createSessionSchema.safeParse(body);
     if (!parsed.success) {
@@ -53,9 +55,10 @@ export async function POST(request: Request) {
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
+    const status = error instanceof ClientGoogleAuthError ? error.status : 500;
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Could not start Google sign-in session." },
-      { status: 500 },
+      { status },
     );
   }
 }

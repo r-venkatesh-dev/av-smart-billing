@@ -69,10 +69,14 @@ export function decryptSecret(value: string): string {
   return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
 }
 
+function sanitizeEnvSecret(raw: string | undefined): string {
+  return (raw ?? "").trim().replace(/^["']|["']$/g, "").trim();
+}
+
 export function getGoogleOAuthConfig() {
-  const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() ?? "";
-  const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() ?? "";
-  const redirectUriOverride = process.env.GOOGLE_OAUTH_REDIRECT_URI?.trim() || null;
+  const clientId = sanitizeEnvSecret(process.env.GOOGLE_OAUTH_CLIENT_ID);
+  const clientSecret = sanitizeEnvSecret(process.env.GOOGLE_OAUTH_CLIENT_SECRET);
+  const redirectUriOverride = sanitizeEnvSecret(process.env.GOOGLE_OAUTH_REDIRECT_URI) || null;
   return {
     configured: Boolean(clientId && clientSecret),
     clientId,
