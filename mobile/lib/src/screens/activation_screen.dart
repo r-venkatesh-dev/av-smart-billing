@@ -192,9 +192,9 @@ class _ActivationScreenState extends State<ActivationScreen>
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Card(
-                elevation: 2,
+                elevation: 1,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(16),
                   side: const BorderSide(color: Color(0xffe2e8f0)),
                 ),
                 child: Padding(
@@ -366,23 +366,7 @@ class _ActivationScreenState extends State<ActivationScreen>
                             ),
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xfff8fafc),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xffe2e8f0)),
-                          ),
-                          child: const Text(
-                            'Free Starter includes Offline POS, Local Invoices, Reports & up to 50 products with unlimited validity.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: Color(0xff475569),
-                            ),
-                          ),
-                        ),
+                       
                       ],
                       const SizedBox(height: 14),
                       TextButton.icon(

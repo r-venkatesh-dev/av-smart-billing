@@ -4,8 +4,14 @@ import { GlobalInputRules } from "@/components/form-inputs";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://av-smart-billing.vercel.app"),
   title: { default: "AV Smartbilling", template: "%s | AV Smartbilling" },
   description: "Configurable, offline-first billing and license management.",
+  openGraph: {
+    title: "AV Smartbilling",
+    description: "Configurable, offline-first billing and license management.",
+    images: [{ url: "/app-logo.png", width: 1254, height: 1254, alt: "AV Smartbilling" }],
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
