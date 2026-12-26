@@ -9,6 +9,7 @@ import 'license_service.dart';
 import 'low_stock_notification_service.dart';
 import 'models.dart';
 import 'online_billing_service.dart';
+import 'push_notification_service.dart';
 import 'security_service.dart';
 import 'screens/activation_screen.dart';
 import 'screens/app_lock_screen.dart';
@@ -49,6 +50,7 @@ class AppController extends ChangeNotifier {
     required this.licenses,
     required this.security,
     required this.lowStockNotifications,
+    required this.pushNotifications,
     required this.billingModes,
     required this.onlineBilling,
     required this.gmailIntegration,
@@ -63,18 +65,23 @@ class AppController extends ChangeNotifier {
     required this.licenses,
     required this.security,
     required this.lowStockNotifications,
+    PushNotificationService? pushNotifications,
     required this.billingModes,
     required this.onlineBilling,
     GmailIntegrationService? gmailIntegration,
     required this.billingMode,
     required this.session,
     this.locked = false,
-  }) : gmailIntegration = gmailIntegration ?? GmailIntegrationService();
+  }) : pushNotifications =
+           pushNotifications ??
+           PushNotificationService(localNotifications: lowStockNotifications),
+       gmailIntegration = gmailIntegration ?? GmailIntegrationService();
 
   final AppDatabase database;
   final LicenseService licenses;
   final SecurityService security;
   final LowStockNotificationService lowStockNotifications;
+  final PushNotificationService pushNotifications;
   final BillingModeService billingModes;
   final OnlineBillingService onlineBilling;
   final GmailIntegrationService gmailIntegration;
@@ -87,12 +94,35 @@ class AppController extends ChangeNotifier {
   bool locked;
   int dataRevision = 0;
   Timer? _licenseExpiryTimer;
+  final List<PushAlertPayload> pushAlerts = [];
+  final Set<String> readAlertIds = <String>{};
+
+  void addPushAlert(PushAlertPayload alert) {
+    pushAlerts.removeWhere((item) => item.id == alert.id);
+    pushAlerts.insert(0, alert);
+    if (pushAlerts.length > 20) {
+      pushAlerts.removeRange(20, pushAlerts.length);
+    }
+    if (alert.type == 'gmail-orders') {
+      markDataChanged();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void markAlertsRead(Iterable<String> ids) {
+    readAlertIds.addAll(ids);
+    notifyListeners();
+  }
 
   static Future<AppController> create() async {
     final database = await AppDatabase.open();
     final licenses = LicenseService();
     final security = SecurityService();
     final lowStockNotifications = LowStockNotificationService();
+    final pushNotifications = PushNotificationService(
+      localNotifications: lowStockNotifications,
+    );
     const billingModes = BillingModeService();
     final onlineBilling = OnlineBillingService();
     final gmailIntegration = GmailIntegrationService();
@@ -113,6 +143,7 @@ class AppController extends ChangeNotifier {
       licenses: licenses,
       security: security,
       lowStockNotifications: lowStockNotifications,
+      pushNotifications: pushNotifications,
       billingModes: billingModes,
       onlineBilling: onlineBilling,
       gmailIntegration: gmailIntegration,
@@ -126,6 +157,12 @@ class AppController extends ChangeNotifier {
     controller._paidPlanExpired = isPaidExpired;
     controller._scheduleLicenseExpiry();
     unawaited(controller.checkLowStock());
+    unawaited(
+      controller.pushNotifications.initializeAndSync(
+        licenseGrantToken: session?.isActive == true ? session?.token : null,
+        onForegroundAlert: controller.addPushAlert,
+      ),
+    );
     if (controller.isOnline &&
         session != null &&
         !session.isFreePlan &&
@@ -613,6 +650,12 @@ class AppController extends ChangeNotifier {
     await billingModes.save(billingMode);
     await database.initializeBusinessName(nextSession.customerName);
     _scheduleLicenseExpiry();
+    unawaited(
+      pushNotifications.initializeAndSync(
+        licenseGrantToken: nextSession.token,
+        onForegroundAlert: addPushAlert,
+      ),
+    );
     markDataChanged();
     notifyListeners();
   }
@@ -662,7 +705,9 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> changeActivationKey() async {
+    final previousToken = session?.token;
     _licenseExpiryTimer?.cancel();
+    unawaited(pushNotifications.clearDeviceToken(previousToken));
     await licenses.clearSession();
     await billingModes.save(BillingMode.offline);
     session = null;
@@ -702,6 +747,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _licenseExpiryTimer?.cancel();
+    pushNotifications.dispose();
     super.dispose();
   }
 }

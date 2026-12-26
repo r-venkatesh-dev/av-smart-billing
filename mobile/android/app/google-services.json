@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "522295590169",
+    "project_id": "av-smartbilling",
+    "storage_bucket": "av-smartbilling.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:522295590169:android:dfd8b871cd758e770b1988",
+        "android_client_info": {
+          "package_name": "com.avsmartbilling"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBt8cJl-yi6fa_E7vvbdm9yHUGOvezAvK4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

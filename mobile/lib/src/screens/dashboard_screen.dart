@@ -77,8 +77,246 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  List<_DashboardAlert> _collectAlerts(_DashboardData? dash) {
+    final alerts = <_DashboardAlert>[];
+    for (final push in widget.controller.pushAlerts) {
+      alerts.add(
+        _DashboardAlert(
+          id: push.id,
+          icon: push.type == 'gmail-orders'
+              ? Icons.delivery_dining_rounded
+              : Icons.notifications_active_outlined,
+          accent: const Color(0xff057c73),
+          title: push.title,
+          subtitle: push.body,
+          onTap: push.type == 'gmail-orders' ? widget.onInvoices : null,
+        ),
+      );
+    }
+
+    final currentSession = widget.controller.session;
+    if (currentSession != null && !currentSession.isFreePlan) {
+      final diff = currentSession.expiresAt.difference(DateTime.now());
+      if (diff.isNegative) {
+        alerts.add(
+          _DashboardAlert(
+            id: 'plan-expired-${currentSession.expiresAt.toIso8601String()}',
+            icon: Icons.error_outline_rounded,
+            accent: const Color(0xffdc2626),
+            title: '${currentSession.planName} plan expired',
+            subtitle:
+                'Sign in again or renew to restore Cloud Backup & Gmail Sync.',
+          ),
+        );
+      } else if (diff.inDays <= 3) {
+        alerts.add(
+          _DashboardAlert(
+            id: 'plan-expiring-${diff.inDays}',
+            icon: Icons.schedule_rounded,
+            accent: const Color(0xffd97706),
+            title: '${currentSession.planName} expires soon',
+            subtitle: diff.inDays == 0
+                ? 'Expires today. Renew your plan to avoid interruption.'
+                : 'Expires in ${diff.inDays} day${diff.inDays == 1 ? '' : 's'}.',
+          ),
+        );
+      }
+    }
+
+    final lowStockCount = dash?.stats.lowStockCount ?? 0;
+    if (lowStockCount > 0) {
+      alerts.add(
+        _DashboardAlert(
+          id: 'low-stock-$lowStockCount',
+          icon: Icons.warning_amber_rounded,
+          accent: const Color(0xffd97706),
+          title:
+              '$lowStockCount low-stock product${lowStockCount == 1 ? '' : 's'}',
+          subtitle:
+              'Check Products & restock items running below your stock alert level.',
+        ),
+      );
+    }
+
+    final deliveryOrders = (dash?.invoices ?? const <InvoiceSummary>[])
+        .where(
+          (inv) =>
+              inv.externalSource == 'SWIGGY' || inv.externalSource == 'ZOMATO',
+        )
+        .take(3);
+    for (final order in deliveryOrders) {
+      final platform = order.externalSource == 'SWIGGY' ? 'Swiggy' : 'Zomato';
+      alerts.add(
+        _DashboardAlert(
+          id: 'delivery-${order.id}',
+          icon: Icons.receipt_long_outlined,
+          accent: order.externalSource == 'SWIGGY'
+              ? const Color(0xffb45309)
+              : const Color(0xffbe123c),
+          title: '$platform order ${order.invoiceNumber}',
+          subtitle:
+              '${money(order.totalInPaise)} · Auto-synced into Invoices & Reports',
+          onTap: widget.onInvoices,
+        ),
+      );
+    }
+
+    return alerts;
+  }
+
+  Future<void> _openNotificationsSheet(_DashboardData? dash) async {
+    final alerts = _collectAlerts(dash);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        final maxH = MediaQuery.sizeOf(sheetContext).height * 0.65;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxH),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 12, 10),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Notifications',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      if (alerts.isNotEmpty)
+                        TextButton(
+                          onPressed: () {
+                            widget.controller.markAlertsRead(
+                              alerts.map((a) => a.id),
+                            );
+                            Navigator.pop(sheetContext);
+                          },
+                          child: const Text('Mark all read'),
+                        ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                if (alerts.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(28),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.notifications_none_rounded,
+                          size: 40,
+                          color: Color(0xff94a3b8),
+                        ),
+                        SizedBox(height: 10),
+                        Text(
+                          'No new notifications',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Low-stock alerts, plan reminders, and Swiggy/Zomato order alerts appear here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: Color(0xff64748b),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      itemCount: alerts.length,
+                      separatorBuilder: (_, __) =>
+                          const Divider(height: 1, indent: 68),
+                      itemBuilder: (_, index) {
+                        final item = alerts[index];
+                        final unread =
+                            !widget.controller.readAlertIds.contains(item.id);
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: item.accent.withValues(alpha: 0.12),
+                            foregroundColor: item.accent,
+                            child: Icon(item.icon, size: 20),
+                          ),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item.title,
+                                  style: TextStyle(
+                                    fontWeight: unread
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                              if (unread)
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xff057c73),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            item.subtitle,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          trailing: item.onTap != null
+                              ? const Icon(Icons.chevron_right_rounded)
+                              : null,
+                          onTap: () {
+                            widget.controller.markAlertsRead([item.id]);
+                            Navigator.pop(sheetContext);
+                            item.onTap?.call();
+                          },
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (alerts.isNotEmpty) {
+      widget.controller.markAlertsRead(alerts.map((a) => a.id));
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => FutureBuilder<_DashboardData>(
+    future: data,
+    builder: (context, snapshot) {
+      final alerts = _collectAlerts(snapshot.data);
+      final unreadCount = alerts
+          .where((a) => !widget.controller.readAlertIds.contains(a.id))
+          .length;
+      return Scaffold(
     drawer: widget.drawer,
     appBar: AppBar(
       leading: IconButton(
@@ -118,16 +356,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       actions: [
         IconButton(
-          onPressed: () => showMessage(context, 'No new notifications.'),
+          onPressed: () => _openNotificationsSheet(snapshot.data),
           tooltip: 'Notifications',
-          icon: const Icon(Icons.notifications_none_rounded, size: 28),
+          icon: Badge(
+            isLabelVisible: unreadCount > 0,
+            label: Text(unreadCount > 9 ? '9+' : '$unreadCount'),
+            child: const Icon(Icons.notifications_none_rounded, size: 28),
+          ),
         ),
         const SizedBox(width: 6),
       ],
     ),
-    body: FutureBuilder<_DashboardData>(
-      future: data,
-      builder: (context, snapshot) {
+    body: Builder(
+      builder: (context) {
         if (snapshot.hasError) {
           return ErrorState(
             message: errorMessage(snapshot.error!),
@@ -362,6 +603,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
       },
     ),
+  );
+    },
   );
 
   Widget _buildDeliveryChannelsCard(DashboardStats value) {
@@ -737,4 +980,22 @@ class _ChannelTile extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DashboardAlert {
+  const _DashboardAlert({
+    required this.id,
+    required this.icon,
+    required this.accent,
+    required this.title,
+    required this.subtitle,
+    this.onTap,
+  });
+
+  final String id;
+  final IconData icon;
+  final Color accent;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
 }

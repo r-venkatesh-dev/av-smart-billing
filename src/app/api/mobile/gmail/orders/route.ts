@@ -1,4 +1,5 @@
 import { isLicensePaidSyncAllowed } from "@/lib/client-google-auth";
+import { sendPushToLicenseDevices } from "@/lib/fcm";
 import {
   GmailIntegrationError,
   resolveMobileBusinessForGmail,
@@ -17,6 +18,13 @@ export async function GET(request: Request) {
       );
     }
     const result = await fetchSwiggyZomatoOrderEmails(businessId);
+    if (result.importedCount > 0) {
+      void sendPushToLicenseDevices(licenseId, {
+        title: `${result.importedCount} new delivery order${result.importedCount === 1 ? "" : "s"} synced`,
+        body: "Swiggy & Zomato orders added to Invoices and Reports.",
+        data: { type: "gmail-orders", count: String(result.importedCount) },
+      }).catch(() => {});
+    }
     return Response.json(
       { ok: true, ...result },
       { headers: { "Cache-Control": "no-store" } },

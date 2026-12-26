@@ -1,4 +1,5 @@
 import { getBillingAccess } from "@/lib/billing-access";
+import { sendPushToLicenseDevices } from "@/lib/fcm";
 import {
   GmailIntegrationError,
   resolveWebBusinessForGmail,
@@ -18,6 +19,13 @@ export async function GET() {
     }
     const { businessId } = await resolveWebBusinessForGmail();
     const result = await fetchSwiggyZomatoOrderEmails(businessId);
+    if (result.importedCount > 0 && access?.licenseId) {
+      void sendPushToLicenseDevices(access.licenseId, {
+        title: `${result.importedCount} new delivery order${result.importedCount === 1 ? "" : "s"} synced`,
+        body: "Swiggy & Zomato orders added to Invoices and Reports.",
+        data: { type: "gmail-orders", count: String(result.importedCount) },
+      }).catch(() => {});
+    }
     return Response.json(
       { ok: true, ...result },
       { headers: { "Cache-Control": "no-store" } },
