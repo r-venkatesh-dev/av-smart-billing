@@ -270,7 +270,7 @@ export async function GET(request: Request) {
     if (resource === "invoice") {
       const invoiceId = url.searchParams.get("id");
       if (!invoiceId) return failure("Invoice ID is required.", 400);
-      const [invoiceRes, itemsRes] = await Promise.all([
+      const [invoiceRes, itemsRes, paymentRes] = await Promise.all([
         supabase
           .from("billing_invoices")
           .select("*")
@@ -281,9 +281,19 @@ export async function GET(request: Request) {
           .from("billing_invoice_items")
           .select("*")
           .eq("invoice_id", invoiceId),
+        supabase
+          .from("billing_payments")
+          .select("method")
+          .eq("invoice_id", invoiceId)
+          .order("paid_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
       ]);
       if (invoiceRes.error) throw new Error(invoiceRes.error.message);
       if (!invoiceRes.data) return failure("Invoice not found.", 404);
+      const paymentMethod =
+        paymentRes.data?.method ??
+        (invoiceRes.data.status === "PAID" ? "ONLINE" : "CREDIT");
       return Response.json(
         {
           ok: true,
@@ -294,25 +304,30 @@ export async function GET(request: Request) {
             customer_phone: invoiceRes.data.customer_phone ?? "",
             customer_address: invoiceRes.data.customer_address ?? "",
             customer_gstin: invoiceRes.data.customer_gstin ?? "",
-            total_in_paise: Number(invoiceRes.data.total_in_paise),
-            subtotal_in_paise: Number(invoiceRes.data.subtotal_in_paise),
+            payment_method: paymentMethod,
+            total_in_paise: Number(invoiceRes.data.total_in_paise ?? 0),
+            subtotal_in_paise: Number(invoiceRes.data.subtotal_in_paise ?? 0),
             discount_in_paise: Number(invoiceRes.data.discount_in_paise ?? 0),
             tax_in_paise: Number(invoiceRes.data.tax_in_paise ?? 0),
           },
           items: (itemsRes.data ?? []).map((item) => ({
             id: item.id,
             product_id: item.product_id,
-            product_name: item.description,
-            sku: item.sku,
-            unit: item.unit,
-            quantity: Number(item.quantity),
-            unit_price_in_paise: Number(item.unit_price_in_paise),
-            tax_rate_basis_points: Number(item.tax_rate_basis_points),
+            description: item.description ?? "Order Item",
+            product_name: item.description ?? "Order Item",
+            sku: item.sku ?? "",
+            unit: item.unit ?? "item",
+            quantity: Number(item.quantity ?? 1),
+            unit_price_in_paise: Number(item.unit_price_in_paise ?? 0),
+            tax_rate_basis_points: Number(item.tax_rate_basis_points ?? 0),
+            discount_percent: Number(item.discount_percent ?? 0),
             discount_in_paise: Number(item.discount_in_paise ?? 0),
-            taxable_in_paise: Number(item.taxable_in_paise),
+            taxable_in_paise: Number(item.taxable_in_paise ?? item.line_subtotal_in_paise ?? 0),
             tax_in_paise: Number(item.line_tax_in_paise ?? 0),
             subtotal_in_paise: Number(item.line_subtotal_in_paise ?? 0),
-            total_in_paise: Number(item.taxable_in_paise) + Number(item.line_tax_in_paise ?? 0),
+            total_in_paise:
+              Number(item.taxable_in_paise ?? item.line_subtotal_in_paise ?? 0) +
+              Number(item.line_tax_in_paise ?? 0),
           })),
           business: {
             id: business.id,

@@ -107,22 +107,29 @@ class ThermalPrinterService {
       bytes,
       'Date: ${DateFormat('dd/MM/yyyy hh:mm a').format(DateTime.parse(invoice['issued_at'] as String).toLocal())}',
     );
-    _line(bytes, 'Customer: ${invoice['customer_name']}');
+    _line(bytes, 'Customer: ${(invoice['customer_name'] as String?) ?? 'Walk-in Customer'}');
     _line(bytes, _repeat('-', width));
     for (final item in detail.items) {
-      _wrapped(bytes, item['description'] as String, width);
-      final quantity = _quantity(item['quantity']);
-      final rate = _money(item['unit_price_in_paise']);
-      final amount = _money(
-        (item['taxable_in_paise'] as int) + (item['tax_in_paise'] as int),
-      );
+      final desc = (item['description'] as String?) ??
+          (item['product_name'] as String?) ??
+          'Order Item';
+      _wrapped(bytes, desc, width);
+      final quantity = _quantity(item['quantity'] ?? 1);
+      final rate = _money(item['unit_price_in_paise'] ?? 0);
+      final taxable = (item['taxable_in_paise'] as num?)?.toInt() ??
+          (item['subtotal_in_paise'] as num?)?.toInt() ??
+          0;
+      final tax = (item['tax_in_paise'] as num?)?.toInt() ?? 0;
+      final disc = (item['discount_in_paise'] as num?)?.toInt() ?? 0;
+      final taxBps = (item['tax_rate_basis_points'] as num?)?.toInt() ?? 0;
+      final amount = _money(taxable + tax);
       _line(bytes, _columns('$quantity x $rate', amount, width));
-      if ((item['discount_in_paise'] as int) > 0) {
-        _line(bytes, 'Discount: -${_money(item['discount_in_paise'])}');
+      if (disc > 0) {
+        _line(bytes, 'Discount: -${_money(disc)}');
       }
       _line(
         bytes,
-        'GST ${_quantity((item['tax_rate_basis_points'] as int) / 100)}% included',
+        'GST ${_quantity(taxBps / 100)}% included',
       );
     }
     _line(bytes, _repeat('-', width));

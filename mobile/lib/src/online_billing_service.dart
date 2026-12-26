@@ -195,16 +195,66 @@ class OnlineBillingService {
 
   Future<InvoiceDetail> invoice(String token, String id) async {
     final payload = await _request('GET', token, resource: 'invoice', id: id);
-    final inv = payload['invoice'] as Map<String, dynamic>;
-    final items = (payload['items'] as List<dynamic>)
-        .map((i) => Map<String, Object?>.from(i as Map))
+    final rawInv = payload['invoice'] as Map<String, dynamic>;
+    final inv = <String, Object?>{
+      ...rawInv,
+      'invoice_number': (rawInv['invoice_number'] as String?) ?? '',
+      'status': (rawInv['status'] as String?) ?? 'DUE',
+      'customer_name': (rawInv['customer_name'] as String?) ?? 'Walk-in Customer',
+      'customer_phone': (rawInv['customer_phone'] as String?) ?? '',
+      'customer_address': (rawInv['customer_address'] as String?) ?? '',
+      'customer_gstin': (rawInv['customer_gstin'] as String?) ?? '',
+      'payment_method': (rawInv['payment_method'] as String?) ?? 'ONLINE',
+      'subtotal_in_paise': (rawInv['subtotal_in_paise'] as num?)?.toInt() ?? 0,
+      'tax_in_paise': (rawInv['tax_in_paise'] as num?)?.toInt() ?? 0,
+      'total_in_paise': (rawInv['total_in_paise'] as num?)?.toInt() ?? 0,
+    };
+    final items = (payload['items'] as List<dynamic>? ?? const [])
+        .map((raw) {
+          final i = raw as Map<String, dynamic>;
+          final desc = (i['description'] as String?) ??
+              (i['product_name'] as String?) ??
+              'Order Item';
+          final taxable = (i['taxable_in_paise'] as num?)?.toInt() ??
+              (i['subtotal_in_paise'] as num?)?.toInt() ??
+              0;
+          final tax = (i['tax_in_paise'] as num?)?.toInt() ??
+              (i['line_tax_in_paise'] as num?)?.toInt() ??
+              0;
+          return <String, Object?>{
+            ...i,
+            'description': desc,
+            'sku': (i['sku'] as String?) ?? '',
+            'unit': (i['unit'] as String?) ?? 'item',
+            'quantity': (i['quantity'] as num?)?.toDouble() ?? 1.0,
+            'unit_price_in_paise':
+                (i['unit_price_in_paise'] as num?)?.toInt() ?? 0,
+            'tax_rate_basis_points':
+                (i['tax_rate_basis_points'] as num?)?.toInt() ?? 0,
+            'discount_percent':
+                (i['discount_percent'] as num?)?.toDouble() ?? 0.0,
+            'discount_in_paise': (i['discount_in_paise'] as num?)?.toInt() ?? 0,
+            'taxable_in_paise': taxable,
+            'tax_in_paise': tax,
+          };
+        })
         .toList();
-    final biz = payload['business'] as Map<String, dynamic>;
+    final rawBiz = payload['business'] as Map<String, dynamic>? ?? const {};
+    final biz = <String, Object?>{
+      ...rawBiz,
+      'company_name': (rawBiz['company_name'] as String?) ?? '',
+      'phone': (rawBiz['phone'] as String?) ?? '',
+      'email': (rawBiz['email'] as String?) ?? '',
+      'address': (rawBiz['address'] as String?) ?? '',
+      'gstin': (rawBiz['gstin'] as String?) ?? '',
+      'invoice_prefix': (rawBiz['invoice_prefix'] as String?) ?? 'INV',
+      'invoice_terms': (rawBiz['invoice_terms'] as String?) ?? '',
+    };
 
     return InvoiceDetail(
-      invoice: Map<String, Object?>.from(inv),
+      invoice: inv,
       items: items,
-      business: Map<String, Object?>.from(biz),
+      business: biz,
     );
   }
 

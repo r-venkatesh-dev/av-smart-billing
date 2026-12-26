@@ -77,7 +77,7 @@ Future<Uint8List> buildInvoicePdf(InvoiceDetail detail) async {
         ),
         if ((invoice['customer_phone'] as String).isNotEmpty)
           pw.Text(invoice['customer_phone'] as String),
-        if ((invoice['customer_address'] as String).isNotEmpty)
+        if (((invoice['customer_address'] as String?) ?? '').isNotEmpty)
           pw.Text(invoice['customer_address'] as String),
         if ((invoice['customer_gstin'] as String?)?.isNotEmpty == true)
           pw.Text('GSTIN: ${invoice['customer_gstin']}'),
@@ -87,16 +87,20 @@ Future<Uint8List> buildInvoicePdf(InvoiceDetail detail) async {
           data: detail.items
               .map(
                 (item) => [
-                  item['description'],
-                  '${_quantity(item['quantity'])} ${_unit(item['unit'], item['quantity'])}',
-                  _money(item['unit_price_in_paise']),
-                  (item['discount_in_paise'] as int) > 0
+                  (item['description'] as String?) ??
+                      (item['product_name'] as String?) ??
+                      'Order Item',
+                  '${_quantity(item['quantity'] ?? 1)} ${_unit(item['unit'] ?? 'item', item['quantity'] ?? 1)}',
+                  _money(item['unit_price_in_paise'] ?? 0),
+                  ((item['discount_in_paise'] as num?)?.toInt() ?? 0) > 0
                       ? '-${_money(item['discount_in_paise'])}'
                       : '-',
-                  '${_quantity((item['tax_rate_basis_points'] as int) / 100)}%',
+                  '${_quantity(((item['tax_rate_basis_points'] as num?)?.toInt() ?? 0) / 100)}%',
                   _money(
-                    (item['taxable_in_paise'] as int) +
-                        (item['tax_in_paise'] as int),
+                    ((item['taxable_in_paise'] as num?)?.toInt() ??
+                            (item['subtotal_in_paise'] as num?)?.toInt() ??
+                            0) +
+                        ((item['tax_in_paise'] as num?)?.toInt() ?? 0),
                   ),
                 ],
               )

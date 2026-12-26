@@ -17,7 +17,6 @@ import 'customers_screen.dart';
 import 'dashboard_screen.dart';
 import 'gst_calculator_screen.dart';
 import 'invoices_screen.dart';
-import 'online_foundation_screen.dart';
 import 'pos_screen.dart';
 import 'products_screen.dart';
 import 'reports_screen.dart';
@@ -190,12 +189,111 @@ class _HomeShellState extends State<HomeShell> {
     );
     if (confirmed != true || !mounted) return;
     Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     setState(() => switchingMode = true);
-    if (goingOnline) {
-      showMessage(context, 'Checking internet and online billing access…');
+
+    BuildContext? progressDialogContext;
+    var progressOpen = true;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        useRootNavigator: true,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          progressDialogContext = dialogContext;
+          return PopScope(
+            canPop: false,
+            child: AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              contentPadding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      const SizedBox(
+                        width: 58,
+                        height: 58,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 3.5,
+                          color: Color(0xff004d40),
+                        ),
+                      ),
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: const BoxDecoration(
+                          color: Color(0xffe6f4f2),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          goingOnline
+                              ? Icons.cloud_sync_rounded
+                              : Icons.flash_on_rounded,
+                          color: const Color(0xff004d40),
+                          size: 22,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    goingOnline
+                        ? 'Switching to Online Mode…'
+                        : 'Switching to Offline Mode…',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xff0f172a),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    goingOnline
+                        ? 'Verifying license and connecting to your cloud workspace…'
+                        : 'Switching to local records stored on this phone…',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      height: 1.4,
+                      color: Color(0xff64748b),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: const LinearProgressIndicator(
+                      minHeight: 5,
+                      color: Color(0xff004d40),
+                      backgroundColor: Color(0xffe6f4f2),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ).whenComplete(() => progressOpen = false),
+    );
+
+    void closeProgressDialog() {
+      if (!progressOpen) return;
+      final dCtx = progressDialogContext;
+      if (dCtx != null && dCtx.mounted) {
+        Navigator.of(dCtx).pop();
+      } else if (mounted) {
+        Navigator.of(context, rootNavigator: true).maybePop();
+      }
+      progressOpen = false;
     }
+
     try {
       await widget.controller.switchBillingMode(mode);
+      closeProgressDialog();
       if (mounted) {
         Navigator.of(context).popUntil((route) => route.isFirst);
         setState(() => index = 0);
@@ -207,6 +305,7 @@ class _HomeShellState extends State<HomeShell> {
         );
       }
     } catch (error) {
+      closeProgressDialog();
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -223,6 +322,7 @@ class _HomeShellState extends State<HomeShell> {
         ),
       );
     } finally {
+      closeProgressDialog();
       if (mounted) setState(() => switchingMode = false);
     }
   }
@@ -357,7 +457,6 @@ class _HomeShellState extends State<HomeShell> {
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
-        final online = widget.controller.isOnline;
         final pages = [
           DashboardScreen(
             controller: widget.controller,
@@ -365,12 +464,10 @@ class _HomeShellState extends State<HomeShell> {
             onSell: () => _selectPage(1),
             onInvoices: () => _selectPage(3),
           ),
-          online
-              ? const OnlineFoundationScreen(title: 'Online Sell')
-              : PosScreen(
-                  key: _sellKey,
-                  controller: widget.controller,
-                ),
+          PosScreen(
+            key: _sellKey,
+            controller: widget.controller,
+          ),
           ProductsScreen(controller: widget.controller),
           InvoicesScreen(
             controller: widget.controller,
@@ -395,12 +492,7 @@ class _HomeShellState extends State<HomeShell> {
             elevation: 4,
             highlightElevation: 8,
             shape: const CircleBorder(),
-            onPressed: online
-                ? () => showMessage(
-                    context,
-                    'Online selling will be available in the next stage.',
-                  )
-                : _scan,
+            onPressed: _scan,
             tooltip: 'Scan product barcode',
             child: Container(
               width: 56,

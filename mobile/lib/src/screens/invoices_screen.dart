@@ -1008,27 +1008,27 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            detail.business['company_name'] as String,
+                            (detail.business['company_name'] as String?) ?? '',
                             style: Theme.of(context).textTheme.titleLarge
                                 ?.copyWith(fontWeight: FontWeight.bold),
                           ),
                         ),
-                        Chip(label: Text(invoice['status'] as String)),
+                        Chip(label: Text((invoice['status'] as String?) ?? '')),
                       ],
                     ),
                     Text(
-                      invoice['invoice_number'] as String,
+                      (invoice['invoice_number'] as String?) ?? '',
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.primary,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    if ((detail.business['address'] as String).isNotEmpty)
+                    if (((detail.business['address'] as String?) ?? '').isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(detail.business['address'] as String),
                       ),
-                    if ((detail.business['phone'] as String).isNotEmpty)
+                    if (((detail.business['phone'] as String?) ?? '').isNotEmpty)
                       Text('Phone: ${detail.business['phone']}'),
                     const Divider(height: 28),
                     const Text(
@@ -1040,90 +1040,107 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                       ),
                     ),
                     Text(
-                      invoice['customer_name'] as String,
+                      (invoice['customer_name'] as String?) ?? 'Walk-in Customer',
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 17,
                       ),
                     ),
-                    if ((invoice['customer_phone'] as String).isNotEmpty)
+                    if (((invoice['customer_phone'] as String?) ?? '').isNotEmpty)
                       Text(invoice['customer_phone'] as String),
                     const SizedBox(height: 18),
                     ...detail.items.map(
-                      (item) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item['description'] as String,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${formatQuantity(item['quantity'] as num)} ${readableUnit(item['unit'] as String, quantity: item['quantity'] as num)} × ${money(item['unit_price_in_paise'] as int)} · GST ${formatPercent((item['tax_rate_basis_points'] as int) / 100)}',
-                                  ),
-                                  if ((item['discount_in_paise'] as int) > 0)
+                      (item) {
+                        final desc = (item['description'] as String?) ??
+                            (item['product_name'] as String?) ??
+                            'Order Item';
+                        final qty = (item['quantity'] as num?) ?? 1;
+                        final unit = (item['unit'] as String?) ?? 'item';
+                        final unitPrice =
+                            (item['unit_price_in_paise'] as num?)?.toInt() ?? 0;
+                        final taxBps =
+                            (item['tax_rate_basis_points'] as num?)?.toInt() ?? 0;
+                        final discPaise =
+                            (item['discount_in_paise'] as num?)?.toInt() ?? 0;
+                        final discPct = (item['discount_percent'] as num?) ?? 0;
+                        final taxable =
+                            (item['taxable_in_paise'] as num?)?.toInt() ??
+                            (item['subtotal_in_paise'] as num?)?.toInt() ??
+                            0;
+                        final tax = (item['tax_in_paise'] as num?)?.toInt() ?? 0;
+
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
                                     Text(
-                                      'Discount ${formatPercent((item['discount_percent'] as num?) ?? 0)} · -${money(item['discount_in_paise'] as int)}',
-                                      style: TextStyle(
-                                        color: Colors.orange.shade800,
-                                        fontWeight: FontWeight.w600,
+                                      desc,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
                                       ),
                                     ),
-                                ],
+                                    Text(
+                                      '${formatQuantity(qty)} ${readableUnit(unit, quantity: qty)} × ${money(unitPrice)} · GST ${formatPercent(taxBps / 100)}',
+                                    ),
+                                    if (discPaise > 0)
+                                      Text(
+                                        'Discount ${formatPercent(discPct)} · -${money(discPaise)}',
+                                        style: TextStyle(
+                                          color: Colors.orange.shade800,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
-                            ),
-                            Text(
-                              money(
-                                (item['taxable_in_paise'] as int) +
-                                    (item['tax_in_paise'] as int),
+                              Text(
+                                money(taxable + tax),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                     const Divider(height: 28),
                     _Amount(
                       label: 'Subtotal',
-                      value: money(invoice['subtotal_in_paise'] as int),
+                      value: money((invoice['subtotal_in_paise'] as num?)?.toInt() ?? 0),
                     ),
-                    if (((invoice['line_discount_in_paise'] as int?) ?? 0) > 0)
+                    if (((invoice['line_discount_in_paise'] as num?)?.toInt() ?? 0) > 0)
                       _Amount(
                         label: 'Product discounts',
                         value:
-                            '- ${money(invoice['line_discount_in_paise'] as int)}',
+                            '- ${money((invoice['line_discount_in_paise'] as num).toInt())}',
                       ),
-                    if (((invoice['overall_discount_in_paise'] as int?) ?? 0) >
+                    if (((invoice['overall_discount_in_paise'] as num?)?.toInt() ?? 0) >
                         0)
                       _Amount(
                         label:
-                            'Overall discount (${formatPercent(invoice['overall_discount_percent'] as num)})',
+                            'Overall discount (${formatPercent((invoice['overall_discount_percent'] as num?) ?? 0)})',
                         value:
-                            '- ${money(invoice['overall_discount_in_paise'] as int)}',
+                            '- ${money((invoice['overall_discount_in_paise'] as num).toInt())}',
                       ),
                     _Amount(
                       label: 'GST',
-                      value: money(invoice['tax_in_paise'] as int),
+                      value: money((invoice['tax_in_paise'] as num?)?.toInt() ?? 0),
                     ),
                     const SizedBox(height: 8),
                     _Amount(
                       label: 'Grand total',
-                      value: money(invoice['total_in_paise'] as int),
+                      value: money((invoice['total_in_paise'] as num?)?.toInt() ?? 0),
                       strong: true,
                     ),
                     _Amount(
                       label: 'Payment',
-                      value: invoice['payment_method'] as String,
+                      value: (invoice['payment_method'] as String?) ?? 'ONLINE',
                     ),
                   ],
                 ),

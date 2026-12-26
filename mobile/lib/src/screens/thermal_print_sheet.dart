@@ -102,8 +102,8 @@ class _ThermalReceiptPaper extends StatelessWidget {
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             Text('No: ${invoice['invoice_number']}'),
-            Text('Customer: ${invoice['customer_name']}'),
-            if ((invoice['customer_phone'] as String).isNotEmpty)
+            Text('Customer: ${(invoice['customer_name'] as String?) ?? 'Walk-in Customer'}'),
+            if (((invoice['customer_phone'] as String?) ?? '').isNotEmpty)
               Text('Mobile: ${invoice['customer_phone']}'),
             const Divider(),
             ...detail.items.map(
@@ -113,26 +113,30 @@ class _ThermalReceiptPaper extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      item['description'] as String,
+                      (item['description'] as String?) ??
+                          (item['product_name'] as String?) ??
+                          'Order Item',
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          '${formatQuantity(item['quantity'] as num)} × ${money(item['unit_price_in_paise'] as int)}',
+                          '${formatQuantity((item['quantity'] as num?) ?? 1)} × ${money((item['unit_price_in_paise'] as num?)?.toInt() ?? 0)}',
                         ),
                         Text(
                           money(
-                            (item['taxable_in_paise'] as int) +
-                                (item['tax_in_paise'] as int),
+                            ((item['taxable_in_paise'] as num?)?.toInt() ??
+                                    (item['subtotal_in_paise'] as num?)?.toInt() ??
+                                    0) +
+                                ((item['tax_in_paise'] as num?)?.toInt() ?? 0),
                           ),
                         ),
                       ],
                     ),
-                    if ((item['discount_in_paise'] as int) > 0)
+                    if (((item['discount_in_paise'] as num?)?.toInt() ?? 0) > 0)
                       Text(
-                        'Discount: ${money(item['discount_in_paise'] as int)}',
+                        'Discount: ${money((item['discount_in_paise'] as num).toInt())}',
                       ),
                   ],
                 ),
@@ -141,7 +145,7 @@ class _ThermalReceiptPaper extends StatelessWidget {
             const Divider(),
             _PreviewAmount(
               label: 'Subtotal',
-              value: invoice['subtotal_in_paise'] as int,
+              value: (invoice['subtotal_in_paise'] as num?)?.toInt() ?? 0,
             ),
             if (((invoice['line_discount_in_paise'] as int?) ?? 0) > 0)
               _PreviewAmount(

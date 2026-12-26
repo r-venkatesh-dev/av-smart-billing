@@ -419,7 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       context: context,
       builder: (dialogContext) => AppDialog(
         icon: Icons.vpn_key_off_outlined,
-        title: const Text('Change activation key?'),
+        title: Text('Do you want logout or Change activation key?'),
         content: const Text(
           'This will sign out the current license and return to the activation screen. Products, customers, invoices, held bills and business settings stored on this phone will remain safe.\n\nAny items in the current unheld sale may be cleared. Internet is required to activate the new key.',
         ),
@@ -433,7 +433,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(context).colorScheme.error,
             ),
-            child: const Text('Change key'),
+            child: const Text('Logout/Change'),
           ),
         ],
       ),
@@ -1140,21 +1140,26 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
               ),
             ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: busy ? null : _changeActivationKey,
-              icon: const Icon(Icons.vpn_key_off_outlined, size: 18),
-              label: const Text('Change Activation Key'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xffdc2626),
-                side: const BorderSide(color: Color(0xfffca5a5)),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
+          ],
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: busy ? null : _changeActivationKey,
+            icon: Icon(
+              session.isFreePlan ? Icons.logout : Icons.vpn_key_off_outlined,
+              size: 18,
+            ),
+            label: Text(
+              session.isFreePlan ? 'Logout' : 'Change Activation Key',
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xffdc2626),
+              side: const BorderSide(color: Color(0xfffca5a5)),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
             ),
-          ],
+          ),
         ],
       ),
     );
