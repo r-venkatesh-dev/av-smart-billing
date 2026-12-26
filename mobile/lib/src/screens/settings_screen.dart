@@ -1002,28 +1002,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                   color: Color(0xff004d40),
                 ),
               ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xfffef3c7), Color(0xfffde68a)],
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xfff59e0b)),
-                ),
-                child: Text(
-                  session.planName.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xff92400e),
-                  ),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -1037,6 +1015,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             child: Column(
               children: [
                 _buildInfoRow('Licensed To', session.customerName),
+                _buildInfoRow('Plan', session.planName ?? ""),
 
                 if (!session.isFreePlan) ...[
                   const SizedBox(height: 8),
@@ -1123,56 +1102,59 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
               ),
             ),
-          const SizedBox(height: 14),
-          FilledButton.icon(
-            onPressed: busy ? null : () => _openRenewalSheet(session),
-            icon: const Icon(Icons.autorenew_rounded, size: 18),
-            label: const Text('Renew License Online'),
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xff004d40),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+
+          if (!session.isFreePlan) ...[
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: busy ? null : () => _openRenewalSheet(session),
+              icon: const Icon(Icons.autorenew_rounded, size: 18),
+              label: const Text('Renew License Online'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xff004d40),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: busy ? null : _validate,
-            icon: busy
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Color(0xff004d40),
-                    ),
-                  )
-                : const Icon(Icons.sync_rounded, size: 18),
-            label: const Text('Validate License Online'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xff004d40),
-              side: const BorderSide(color: Color(0xff004d40)),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: busy ? null : _validate,
+              icon: busy
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xff004d40),
+                      ),
+                    )
+                  : const Icon(Icons.sync_rounded, size: 18),
+              label: const Text('Validate License Online'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xff004d40),
+                side: const BorderSide(color: Color(0xff004d40)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: busy ? null : _changeActivationKey,
-            icon: const Icon(Icons.vpn_key_off_outlined, size: 18),
-            label: const Text('Change Activation Key'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xffdc2626),
-              side: const BorderSide(color: Color(0xfffca5a5)),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: busy ? null : _changeActivationKey,
+              icon: const Icon(Icons.vpn_key_off_outlined, size: 18),
+              label: const Text('Change Activation Key'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xffdc2626),
+                side: const BorderSide(color: Color(0xfffca5a5)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

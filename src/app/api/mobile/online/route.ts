@@ -90,7 +90,7 @@ async function authorize(request: Request) {
 
   const business = await supabase
     .from("billing_businesses")
-    .select("id, company_name, phone, email, address, gstin, invoice_prefix, invoice_terms, tax_type, payment_qr_path, low_stock_threshold")
+    .select("id, company_name, phone, email, address, gstin, invoice_prefix, invoice_terms, payment_qr_path, low_stock_threshold")
     .eq("license_id", grant.licenseId)
     .eq("status", "ACTIVE")
     .maybeSingle();

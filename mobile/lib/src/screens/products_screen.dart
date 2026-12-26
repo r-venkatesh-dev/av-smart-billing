@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app.dart';
 import '../models.dart';
@@ -49,6 +50,42 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Future<void> _edit([Product? product]) async {
+    final limit = widget.controller.session?.maxProducts;
+    if (product == null && limit != null) {
+      final currentCount = (await widget.controller.products()).length;
+      if (!mounted) return;
+      if (currentCount >= limit) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AppDialog(
+            icon: Icons.lock_outline_rounded,
+            title: const Text('Free Plan Limit Reached'),
+            content: Text(
+              'Your Free Starter plan allows up to $limit products ($currentCount / $limit used).\n\n'
+              'Existing products remain editable and available for billing. Upgrade to a paid plan to add unlimited products.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('OK'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  Navigator.pop(dialogContext);
+                  await launchUrl(
+                    Uri.parse('https://av-smart-billing.vercel.app/subscribe'),
+                    mode: LaunchMode.externalApplication,
+                  );
+                },
+                child: const Text('Upgrade Plan'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+    }
+    if (!mounted) return;
     final saved = await showDialog<bool>(
       context: context,
       builder: (_) => ProductEditorDialog(

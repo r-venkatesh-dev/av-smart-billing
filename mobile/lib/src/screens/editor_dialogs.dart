@@ -31,6 +31,7 @@ class ProductEditorDialog extends StatefulWidget {
 
 class _ProductEditorDialogState extends State<ProductEditorDialog> {
   final form = GlobalKey<FormState>();
+  final _scrollController = ScrollController();
   late final TextEditingController name;
   late final TextEditingController sku;
   late final TextEditingController barcode;
@@ -40,6 +41,7 @@ class _ProductEditorDialogState extends State<ProductEditorDialog> {
   late final TextEditingController discount;
   late final TextEditingController stock;
   bool saving = false;
+  String? saveError;
 
   @override
   void initState() {
@@ -73,6 +75,7 @@ class _ProductEditorDialogState extends State<ProductEditorDialog> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     for (final controller in [
       name,
       sku,
@@ -111,7 +114,10 @@ class _ProductEditorDialogState extends State<ProductEditorDialog> {
 
   Future<void> _save() async {
     if (!form.currentState!.validate()) return;
-    setState(() => saving = true);
+    setState(() {
+      saving = true;
+      saveError = null;
+    });
     try {
       await widget.onSave(
         id: widget.product?.id,
@@ -127,8 +133,17 @@ class _ProductEditorDialogState extends State<ProductEditorDialog> {
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (mounted) {
-        showMessage(context, errorMessage(error), error: true);
-        setState(() => saving = false);
+        setState(() {
+          saveError = errorMessage(error);
+          saving = false;
+        });
+        if (_scrollController.hasClients) {
+          _scrollController.animateTo(
+            0,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+          );
+        }
       }
     }
   }
@@ -142,9 +157,43 @@ class _ProductEditorDialogState extends State<ProductEditorDialog> {
       child: Form(
         key: form,
         child: SingleChildScrollView(
+          controller: _scrollController,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (saveError != null) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xfffef2f2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xfffecaca)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        color: Color(0xffb91c1c),
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          saveError!,
+                          style: const TextStyle(
+                            color: Color(0xffb91c1c),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               TextFormField(
                 controller: name,
                 decoration: const InputDecoration(labelText: 'Product name'),
