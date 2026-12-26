@@ -1,8 +1,15 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, Lock, Store, WifiOff } from "lucide-react";
+
+function normalizeMobileInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1);
+  return digits.slice(0, 10);
+}
 
 interface GoogleRegisterFormProps {
   token: string;
@@ -17,6 +24,7 @@ const labelCls = "block text-xs font-semibold text-slate-700";
 
 export function GoogleRegisterForm({ token, email, defaultName = "", mode }: GoogleRegisterFormProps) {
   const router = useRouter();
+  const phoneInputRef = useRef<HTMLInputElement>(null);
   const [contactPerson, setContactPerson] = useState(defaultName);
   const [companyName, setCompanyName] = useState("");
   const [phone, setPhone] = useState("");
@@ -30,6 +38,12 @@ export function GoogleRegisterForm({ token, email, defaultName = "", mode }: Goo
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+
+    const normalizedPhone = normalizeMobileInput(phoneInputRef.current?.value ?? phone);
+    if (!/^\d{10}$/.test(normalizedPhone)) {
+      setError("Enter a valid 10-digit mobile number.");
+      return;
+    }
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setOfflineModalOpen(true);
@@ -45,7 +59,7 @@ export function GoogleRegisterForm({ token, email, defaultName = "", mode }: Goo
           token,
           companyName,
           contactPerson,
-          phone,
+          phone: normalizedPhone,
           address,
           gstin,
         }),
@@ -156,12 +170,13 @@ export function GoogleRegisterForm({ token, email, defaultName = "", mode }: Goo
               Mobile Number *
             </label>
             <input
+              ref={phoneInputRef}
               id="reg-phone"
               type="tel"
               inputMode="numeric"
-              maxLength={10}
+              data-skip-global-rules="true"
               value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+              onChange={(e) => setPhone(normalizeMobileInput(e.target.value))}
               placeholder="10-digit mobile"
               required
               className={inputCls}

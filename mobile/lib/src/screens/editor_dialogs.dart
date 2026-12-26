@@ -529,6 +529,7 @@ class _BusinessEditorDialogState extends State<BusinessEditorDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const SizedBox(height: 12),
             _field('company_name', 'Business name'),
             const SizedBox(height: 12),
             _field('phone', 'Phone', type: TextInputType.phone),
@@ -638,10 +639,7 @@ class _LineDiscountDialogState extends State<LineDiscountDialog> {
         onPressed: () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),
-      FilledButton(
-        onPressed: _apply,
-        child: const Text('Apply'),
-      ),
+      FilledButton(onPressed: _apply, child: const Text('Apply')),
     ],
   );
 }
@@ -758,10 +756,9 @@ class _LineQuantityDialogState extends State<LineQuantityDialog> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: Theme.of(context)
-                  .colorScheme
-                  .surfaceContainerHighest
-                  .withOpacity(0.5),
+              color: Theme.of(
+                context,
+              ).colorScheme.surfaceContainerHighest.withOpacity(0.5),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -825,8 +822,9 @@ class _LineQuantityDialogState extends State<LineQuantityDialog> {
                   preset.label,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight:
-                        isSelected ? FontWeight.bold : FontWeight.normal,
+                    fontWeight: isSelected
+                        ? FontWeight.bold
+                        : FontWeight.normal,
                     color: !isEnabled ? Colors.grey : null,
                   ),
                 ),
@@ -844,10 +842,7 @@ class _LineQuantityDialogState extends State<LineQuantityDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: _apply,
-          child: const Text('Apply'),
-        ),
+        FilledButton(onPressed: _apply, child: const Text('Apply')),
       ],
     );
   }
@@ -1275,10 +1270,10 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                                                     onTap: saving
                                                         ? null
                                                         : () =>
-                                                            _editLineQuantity(
-                                                              line,
-                                                              index,
-                                                            ),
+                                                              _editLineQuantity(
+                                                                line,
+                                                                index,
+                                                              ),
                                                     borderRadius:
                                                         BorderRadius.circular(
                                                           6,
@@ -1299,12 +1294,13 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                                                               6,
                                                             ),
                                                         border: Border.all(
-                                                          color: Theme.of(
-                                                                context,
-                                                              )
-                                                              .colorScheme
-                                                              .outlineVariant
-                                                              .withOpacity(0.6),
+                                                          color:
+                                                              Theme.of(context)
+                                                                  .colorScheme
+                                                                  .outlineVariant
+                                                                  .withOpacity(
+                                                                    0.6,
+                                                                  ),
                                                         ),
                                                       ),
                                                       child: Row(
@@ -1329,11 +1325,12 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                                                           Icon(
                                                             Icons.edit_outlined,
                                                             size: 11,
-                                                            color: Theme.of(
-                                                                  context,
-                                                                )
-                                                                .colorScheme
-                                                                .primary,
+                                                            color:
+                                                                Theme.of(
+                                                                      context,
+                                                                    )
+                                                                    .colorScheme
+                                                                    .primary,
                                                           ),
                                                         ],
                                                       ),

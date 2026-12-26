@@ -535,7 +535,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ],
                 _buildLicenseCard(session),
                 const SizedBox(height: 10),
-                _buildStorageCard(),
+                // _buildStorageCard(),
                 const SizedBox(height: 12),
                 Center(
                   child: Column(
@@ -1037,16 +1037,21 @@ class _SettingsScreenState extends State<SettingsScreen>
             child: Column(
               children: [
                 _buildInfoRow('Licensed To', session.customerName),
-                const SizedBox(height: 8),
-                _buildInfoRow(
-                  'Plan Expiry Date',
-                  session.isFreePlan ? 'Unlimited' : expiryStr,
-                ),
-                const SizedBox(height: 8),
-                _buildInfoRow(
-                  'Offline Access Until',
-                  session.isFreePlan ? 'Unlimited' : validStr,
-                ),
+
+                if (!session.isFreePlan) ...[
+                  const SizedBox(height: 8),
+                  _buildInfoRow(
+                    'Plan Expiry Date',
+                    session.isFreePlan ? 'Unlimited' : expiryStr,
+                  ),
+                ],
+                if (!session.isFreePlan) ...[
+                  const SizedBox(height: 8),
+                  _buildInfoRow(
+                    'Offline Access Until',
+                    session.isFreePlan ? 'Unlimited' : validStr,
+                  ),
+                ],
                 if (session.maxProducts != null) ...[
                   const SizedBox(height: 8),
                   _buildInfoRow(
@@ -1073,24 +1078,44 @@ class _SettingsScreenState extends State<SettingsScreen>
             Padding(
               padding: const EdgeInsets.only(top: 12),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
-                  color: isExpired ? const Color(0xfffef2f2) : const Color(0xfffffbeb),
+                  color: isExpired
+                      ? const Color(0xfffef2f2)
+                      : const Color(0xfffffbeb),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: isExpired ? const Color(0xfffecaca) : const Color(0xfffef3c7)),
+                  border: Border.all(
+                    color: isExpired
+                        ? const Color(0xfffecaca)
+                        : const Color(0xfffef3c7),
+                  ),
                 ),
                 child: Row(
                   children: [
-                    Icon(isExpired ? Icons.warning_amber_rounded : Icons.access_time_rounded,
-                        size: 16, color: isExpired ? const Color(0xffb91c1c) : const Color(0xffb45309)),
+                    Icon(
+                      isExpired
+                          ? Icons.warning_amber_rounded
+                          : Icons.access_time_rounded,
+                      size: 16,
+                      color: isExpired
+                          ? const Color(0xffb91c1c)
+                          : const Color(0xffb45309),
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        isExpired ? 'License has expired' : 'License expires in $daysRemaining days',
+                        isExpired
+                            ? 'License has expired'
+                            : 'License expires in $daysRemaining days',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
-                          color: isExpired ? const Color(0xffb91c1c) : const Color(0xffb45309),
+                          color: isExpired
+                              ? const Color(0xffb91c1c)
+                              : const Color(0xffb45309),
                         ),
                       ),
                     ),
@@ -1107,7 +1132,9 @@ class _SettingsScreenState extends State<SettingsScreen>
               backgroundColor: const Color(0xff004d40),
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
           ),
           const SizedBox(height: 10),
@@ -1171,7 +1198,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                     color: const Color(0xfffef3c7),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.autorenew_rounded, color: Color(0xffb45309), size: 22),
+                  child: const Icon(
+                    Icons.autorenew_rounded,
+                    color: Color(0xffb45309),
+                    size: 22,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -1180,11 +1211,18 @@ class _SettingsScreenState extends State<SettingsScreen>
                     children: [
                       const Text(
                         'Renew License Key',
-                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xff004d40)),
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xff004d40),
+                        ),
                       ),
                       Text(
                         'Licensed to ${session.customerName} (${session.planName})',
-                        style: const TextStyle(fontSize: 12, color: Color(0xff64748b)),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xff64748b),
+                        ),
                       ),
                     ],
                   ),
@@ -1198,7 +1236,11 @@ class _SettingsScreenState extends State<SettingsScreen>
             const SizedBox(height: 14),
             const Text(
               'Renewing your license extends your existing key without re-entering business details or losing data.',
-              style: TextStyle(fontSize: 13, color: Color(0xff334155), height: 1.4),
+              style: TextStyle(
+                fontSize: 13,
+                color: Color(0xff334155),
+                height: 1.4,
+              ),
             ),
             const SizedBox(height: 18),
             FilledButton.icon(
@@ -1207,19 +1249,27 @@ class _SettingsScreenState extends State<SettingsScreen>
               style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xff004d40),
                 padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               onPressed: () async {
                 Navigator.pop(sheetContext);
                 try {
-                  final url = await widget.controller.licenses.getRenewalUrl(session);
+                  final url = await widget.controller.licenses.getRenewalUrl(
+                    session,
+                  );
                   final uri = Uri.parse(url);
                   final launched = await launchUrl(
                     uri,
                     mode: LaunchMode.externalApplication,
                   );
                   if (!launched && mounted) {
-                    showMessage(context, 'Could not open browser. Please visit: $url', error: true);
+                    showMessage(
+                      context,
+                      'Could not open browser. Please visit: $url',
+                      error: true,
+                    );
                   }
                 } catch (e) {
                   if (mounted) {
@@ -1236,7 +1286,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                 foregroundColor: const Color(0xff004d40),
                 side: const BorderSide(color: Color(0xff004d40)),
                 padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               onPressed: () async {
                 final messenger = ScaffoldMessenger.maybeOf(context);
@@ -1251,7 +1303,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                   }
                 } catch (e) {
                   if (messenger != null) {
-                    showMessengerMessage(messenger, errorMessage(e), error: true);
+                    showMessengerMessage(
+                      messenger,
+                      errorMessage(e),
+                      error: true,
+                    );
                   }
                 }
               },
@@ -1375,7 +1431,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xfffef3c7),
                     borderRadius: BorderRadius.circular(16),
@@ -1394,7 +1453,11 @@ class _SettingsScreenState extends State<SettingsScreen>
             const SizedBox(height: 12),
             const Text(
               'Swiggy & Zomato Gmail Sync, Online Billing, and Cloud Backup are included with paid plans. Upgrade to unlock automated delivery order import.',
-              style: TextStyle(fontSize: 12.5, height: 1.45, color: Color(0xff475569)),
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.45,
+                color: Color(0xff475569),
+              ),
             ),
             const SizedBox(height: 14),
             FilledButton.icon(
@@ -1408,7 +1471,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                 backgroundColor: const Color(0xff004d40),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
             ),
           ],
@@ -1549,10 +1614,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               const SizedBox(height: 10),
               Text(
                 status.lastError,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xffb91c1c),
-                ),
+                style: const TextStyle(fontSize: 12, color: Color(0xffb91c1c)),
               ),
             ],
             const SizedBox(height: 12),

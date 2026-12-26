@@ -34,9 +34,16 @@ export function GlobalInputRules() {
   useEffect(() => {
     const handleInput = (event: Event) => {
       if (!(event.target instanceof HTMLInputElement)) return;
+      if (event.target.dataset.skipGlobalRules === "true") return;
       configureInput(event.target);
-      if (isPhoneInput(event.target)) event.target.value = digitsOnly(event.target.value);
-      if (event.target.name === "licenseKey") event.target.value = formatLicenseKey(event.target.value);
+      if (isPhoneInput(event.target)) {
+        const next = digitsOnly(event.target.value);
+        if (next !== event.target.value) event.target.value = next;
+      }
+      if (event.target.name === "licenseKey") {
+        const next = formatLicenseKey(event.target.value);
+        if (next !== event.target.value) event.target.value = next;
+      }
     };
     document.addEventListener("input", handleInput, true);
     return () => {

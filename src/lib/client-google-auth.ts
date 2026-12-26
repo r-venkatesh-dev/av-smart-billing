@@ -47,7 +47,16 @@ export interface GoogleUserIdentity {
 const googleRegistrationInputSchema = z.object({
   companyName: z.string().trim().min(2, "Enter your store or business name (at least 2 characters).").max(160),
   contactPerson: z.string().trim().min(2, "Enter contact person name (at least 2 characters).").max(120),
-  phone: requiredMobileNumber,
+  phone: z
+    .string()
+    .trim()
+    .transform((value) => {
+      const digits = value.replace(/\D/g, "");
+      if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
+      if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1);
+      return digits;
+    })
+    .pipe(requiredMobileNumber),
   address: z.string().trim().min(4, "Enter your store address (at least 4 characters).").max(300),
   gstin: z
     .string()
