@@ -4,7 +4,7 @@ import { GlobalInputRules } from "@/components/form-inputs";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://av-smart-billing.vercel.app"),
+  metadataBase: new URL("https://avsmartbilling.in"),
   title: { default: "AV Smartbilling", template: "%s | AV Smartbilling" },
   description: "POS billing, thermal invoices, inventory, channel reports, and automatic Swiggy & Zomato order sync for shops.",
   verification: {

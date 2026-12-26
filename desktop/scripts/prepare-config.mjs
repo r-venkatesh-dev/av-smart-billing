@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 
-const defaultAppUrl = "https://av-smart-billing.vercel.app";
+const defaultAppUrl = "https://avsmartbilling.in";
 const rawUrl = process.env.AVSB_APP_URL || defaultAppUrl;
 
 let url;

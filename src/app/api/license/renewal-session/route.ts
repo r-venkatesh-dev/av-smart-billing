@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
   // Generate encrypted, opaque token valid for 1 hour
   const token = createRenewalSessionToken(device.license_id, 3600);
 
-  const issuer = process.env.NEXT_PUBLIC_APP_URL || "https://av-smart-billing.vercel.app";
+  const issuer = process.env.NEXT_PUBLIC_APP_URL || "https://avsmartbilling.in";
   const renewalUrl = `${issuer}/renew?token=${encodeURIComponent(token)}`;
 
   return Response.json({

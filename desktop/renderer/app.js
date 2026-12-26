@@ -107,7 +107,7 @@ function field(label, name, value = "", options = {}) {
 async function boot() {
   try {
     const bootstrap = await invoke("app:bootstrap");
-    state.applicationUrl = bootstrap.applicationUrl || "https://av-smart-billing.vercel.app";
+    state.applicationUrl = bootstrap.applicationUrl || "https://avsmartbilling.in";
     state.license = bootstrap.license;
     state.device = bootstrap.device;
     state.business = bootstrap.business;
@@ -180,7 +180,7 @@ function showPaidExpiryDialog(license) {
   root.innerHTML = `<main class="activation"><section class="activation-card"><img class="brand-logo brand-logo-large" src="app-logo.png" alt="AV Smartbilling logo"><p class="eyebrow" style="margin-top:18px">Subscription expired</p><h1>Paid Plan Expired</h1><p class="muted"><b>${esc(license.customerName || "Your store")}</b>'s <b>${esc(license.planName || "Paid")}</b> plan expired on <b>${esc(license.expiresAt ? date(license.expiresAt) : "the expiry date")}</b>.</p><div class="notice">Subscribe or choose a new plan to keep <b>Cloud Backup</b>, <b>Online Billing</b>, and <b>Swiggy/Zomato Gmail Sync</b>, or sign in again with Google to switch to the <b>Free Starter</b> offline plan (up to 50 products).</div><div style="display:grid;gap:10px;margin-top:18px"><button type="button" class="button" id="expired-subscribe">Subscribe / Choose New Plan</button><button type="button" class="button secondary" id="expired-relogin">Sign Out &amp; Sign In Again</button></div></section></main>`;
   document.getElementById("expired-subscribe").addEventListener("click", async () => {
     await invoke("auth:logout");
-    await invoke("app:open-external", { url: `${state.applicationUrl || "https://av-smart-billing.vercel.app"}/subscribe` }).catch(() => {});
+    await invoke("app:open-external", { url: `${state.applicationUrl || "https://avsmartbilling.in"}/subscribe` }).catch(() => {});
     renderActivation();
   });
   document.getElementById("expired-relogin").addEventListener("click", async () => {
@@ -930,7 +930,7 @@ async function renderSettings(content){const [business,security,paymentQr,activi
   document.getElementById("disable-lock-form")?.addEventListener("submit",async event=>{event.preventDefault();try{state.security=await invoke("security:disable",Object.fromEntries(new FormData(event.currentTarget)));clearTimeout(state.inactivityTimer);notify("Application lock disabled.");await renderSettings(content);}catch(error){notify(error.message,true);}});
   document.getElementById("lock-now")?.addEventListener("click",lockApplication);
   document.getElementById("upgrade-cloud-plan")?.addEventListener("click", async () => {
-    await invoke("app:open-external", { url: `${state.applicationUrl || "https://av-smart-billing.vercel.app"}/subscribe` }).catch(() => {});
+    await invoke("app:open-external", { url: `${state.applicationUrl || "https://avsmartbilling.in"}/subscribe` }).catch(() => {});
   });
   const cloudStatus=document.getElementById("cloud-status");if(cloudStatus){invoke("cloud:status").then(result=>{cloudStatus.textContent=result.available?`Latest cloud backup: ${date(result.metadata.backedUpAt,true)} from ${result.metadata.deviceName}. ${result.metadata.counts.invoices} invoices, ${result.metadata.counts.products} products.`:"No cloud backup exists for this license yet.";document.getElementById("cloud-history").innerHTML=result.available?`<label class="field"><span>Available recovery points</span><select class="select" id="backup-version">${result.backups.map(row=>`<option value="${esc(row.id)}">${date(row.backedUpAt,true)} · ${esc(row.deviceName)} · ${row.counts.invoices} invoices · v${esc(row.appVersion)}</option>`).join("")}</select></label>`:"";}).catch(error=>{cloudStatus.textContent=`Cloud unavailable: ${error.message}`;cloudStatus.classList.add("error");});}
   document.getElementById("cloud-backup")?.addEventListener("click",async event=>{if(!await confirmAction("Create a new cloud backup?","A new encrypted recovery point will be added. Earlier backup versions will remain available."))return;event.currentTarget.disabled=true;event.currentTarget.textContent="Uploading…";try{const result=await invoke("cloud:backup");notify(result.message||"Encrypted cloud backup completed.");await renderSettings(content);}catch(error){notify(error.message,true);event.currentTarget.disabled=false;event.currentTarget.textContent="Backup local data";}});

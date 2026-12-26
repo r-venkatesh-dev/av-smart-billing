@@ -86,26 +86,35 @@ class ThermalPrinterService {
     final width = paperWidth == 58 ? 32 : 48;
     final invoice = detail.invoice;
     final business = detail.business;
+    final companyName = (business['company_name'] as String?) ?? 'Business';
+    final address = (business['address'] as String?) ?? '';
+    final phone = (business['phone'] as String?) ?? '';
+    final gstin = (business['gstin'] as String?) ?? '';
+    final footer = (business['invoice_footer'] as String?) ?? '';
+    final invoiceNumber = (invoice['invoice_number'] as String?) ?? 'Invoice';
+    final issuedAt =
+        DateTime.tryParse((invoice['issued_at'] as String?) ?? '')?.toLocal() ??
+            DateTime.now();
     final bytes = <int>[27, 64, 27, 97, 1, 27, 69, 1];
-    _line(bytes, business['company_name'] as String);
+    _line(bytes, companyName);
     bytes.addAll([27, 69, 0]);
-    if ((business['address'] as String).isNotEmpty) {
-      _wrapped(bytes, business['address'] as String, width);
+    if (address.isNotEmpty) {
+      _wrapped(bytes, address, width);
     }
-    if ((business['phone'] as String).isNotEmpty) {
-      _line(bytes, business['phone'] as String);
+    if (phone.isNotEmpty) {
+      _line(bytes, phone);
     }
-    if ((business['gstin'] as String).isNotEmpty) {
-      _line(bytes, 'GSTIN: ${business['gstin']}');
+    if (gstin.isNotEmpty) {
+      _line(bytes, 'GSTIN: $gstin');
     }
     _line(bytes, _repeat('-', width));
     bytes.addAll([27, 69, 1]);
     _line(bytes, 'TAX INVOICE');
     bytes.addAll([27, 69, 0, 27, 97, 0]);
-    _line(bytes, 'No: ${invoice['invoice_number']}');
+    _line(bytes, 'No: $invoiceNumber');
     _line(
       bytes,
-      'Date: ${DateFormat('dd/MM/yyyy hh:mm a').format(DateTime.parse(invoice['issued_at'] as String).toLocal())}',
+      'Date: ${DateFormat('dd/MM/yyyy hh:mm a').format(issuedAt)}',
     );
     _line(bytes, 'Customer: ${(invoice['customer_name'] as String?) ?? 'Walk-in Customer'}');
     _line(bytes, _repeat('-', width));
@@ -137,7 +146,7 @@ class ThermalPrinterService {
       bytes,
       _columns('Subtotal', _money(invoice['subtotal_in_paise']), width),
     );
-    if (((invoice['line_discount_in_paise'] as int?) ?? 0) > 0) {
+    if (((invoice['line_discount_in_paise'] as num?)?.toInt() ?? 0) > 0) {
       _line(
         bytes,
         _columns(
@@ -147,7 +156,7 @@ class ThermalPrinterService {
         ),
       );
     }
-    if (((invoice['overall_discount_in_paise'] as int?) ?? 0) > 0) {
+    if (((invoice['overall_discount_in_paise'] as num?)?.toInt() ?? 0) > 0) {
       _line(
         bytes,
         _columns(
@@ -161,15 +170,19 @@ class ThermalPrinterService {
     bytes.addAll([27, 69, 1]);
     _line(bytes, _columns('TOTAL', _money(invoice['total_in_paise']), width));
     bytes.addAll([27, 69, 0]);
-    _line(bytes, _columns('Payment', '${invoice['payment_method']}', width));
-    _line(bytes, _columns('Status', '${invoice['status']}', width));
+    _line(
+      bytes,
+      _columns('Payment', (invoice['payment_method'] as String?) ?? 'ONLINE', width),
+    );
+    _line(
+      bytes,
+      _columns('Status', (invoice['status'] as String?) ?? 'PAID', width),
+    );
     _line(bytes, _repeat('-', width));
     bytes.addAll([27, 97, 1]);
     _wrapped(
       bytes,
-      (business['invoice_footer'] as String).isEmpty
-          ? 'Thank you for your business.'
-          : business['invoice_footer'] as String,
+      footer.isEmpty ? 'Thank you for your business.' : footer,
       width,
     );
     bytes.addAll([10, 10, 10, 29, 86, 0]);

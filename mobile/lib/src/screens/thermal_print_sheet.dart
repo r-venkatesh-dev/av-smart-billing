@@ -71,6 +71,18 @@ class _ThermalReceiptPaper extends StatelessWidget {
     final business = detail.business;
     final invoice = detail.invoice;
     final narrow = paperWidth == 58;
+    final companyName = (business['company_name'] as String?) ?? 'Business';
+    final address = (business['address'] as String?) ?? '';
+    final phone = (business['phone'] as String?) ?? '';
+    final gstin = (business['gstin'] as String?) ?? '';
+    final footer = (business['invoice_footer'] as String?) ?? '';
+    final invoiceNumber = (invoice['invoice_number'] as String?) ?? 'Invoice';
+    final lineDiscount = (invoice['line_discount_in_paise'] as num?)?.toInt() ?? 0;
+    final overallDiscount =
+        (invoice['overall_discount_in_paise'] as num?)?.toInt() ?? 0;
+    final taxInPaise = (invoice['tax_in_paise'] as num?)?.toInt() ?? 0;
+    final totalInPaise = (invoice['total_in_paise'] as num?)?.toInt() ?? 0;
+    final paymentMethod = (invoice['payment_method'] as String?) ?? 'ONLINE';
     return Container(
       width: narrow ? 280 : 360,
       padding: EdgeInsets.all(narrow ? 14 : 20),
@@ -85,23 +97,23 @@ class _ThermalReceiptPaper extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              business['company_name'] as String,
+              companyName,
               textAlign: TextAlign.center,
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
-            if ((business['address'] as String).isNotEmpty)
-              Text(business['address'] as String, textAlign: TextAlign.center),
-            if ((business['phone'] as String).isNotEmpty)
-              Text('Phone: ${business['phone']}', textAlign: TextAlign.center),
-            if ((business['gstin'] as String).isNotEmpty)
-              Text('GSTIN: ${business['gstin']}', textAlign: TextAlign.center),
+            if (address.isNotEmpty)
+              Text(address, textAlign: TextAlign.center),
+            if (phone.isNotEmpty)
+              Text('Phone: $phone', textAlign: TextAlign.center),
+            if (gstin.isNotEmpty)
+              Text('GSTIN: $gstin', textAlign: TextAlign.center),
             const Divider(),
             const Text(
               'TAX INVOICE',
               textAlign: TextAlign.center,
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
-            Text('No: ${invoice['invoice_number']}'),
+            Text('No: $invoiceNumber'),
             Text('Customer: ${(invoice['customer_name'] as String?) ?? 'Walk-in Customer'}'),
             if (((invoice['customer_phone'] as String?) ?? '').isNotEmpty)
               Text('Mobile: ${invoice['customer_phone']}'),
@@ -147,28 +159,26 @@ class _ThermalReceiptPaper extends StatelessWidget {
               label: 'Subtotal',
               value: (invoice['subtotal_in_paise'] as num?)?.toInt() ?? 0,
             ),
-            if (((invoice['line_discount_in_paise'] as int?) ?? 0) > 0)
+            if (lineDiscount > 0)
               _PreviewAmount(
                 label: 'Product discounts',
-                value: -(invoice['line_discount_in_paise'] as int),
+                value: -lineDiscount,
               ),
-            if (((invoice['overall_discount_in_paise'] as int?) ?? 0) > 0)
+            if (overallDiscount > 0)
               _PreviewAmount(
                 label: 'Overall discount',
-                value: -(invoice['overall_discount_in_paise'] as int),
+                value: -overallDiscount,
               ),
-            _PreviewAmount(label: 'GST', value: invoice['tax_in_paise'] as int),
+            _PreviewAmount(label: 'GST', value: taxInPaise),
             _PreviewAmount(
               label: 'TOTAL',
-              value: invoice['total_in_paise'] as int,
+              value: totalInPaise,
               strong: true,
             ),
-            Text('Payment: ${invoice['payment_method']}'),
+            Text('Payment: $paymentMethod'),
             const Divider(),
             Text(
-              (business['invoice_footer'] as String).isEmpty
-                  ? 'Thank you for your business.'
-                  : business['invoice_footer'] as String,
+              footer.isEmpty ? 'Thank you for your business.' : footer,
               textAlign: TextAlign.center,
             ),
           ],

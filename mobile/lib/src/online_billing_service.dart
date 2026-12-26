@@ -31,7 +31,7 @@ class OnlineBillingService {
 
   static const _apiUrl = String.fromEnvironment(
     'AVSB_API_URL',
-    defaultValue: 'https://av-smart-billing.vercel.app',
+    defaultValue: 'https://avsmartbilling.in',
   );
   final http.Client _client;
 

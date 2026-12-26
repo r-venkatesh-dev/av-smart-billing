@@ -54,7 +54,7 @@ class AppUpdateService {
   static const _lastCheckKey = 'avsb_last_version_check_v1';
   static const _apiUrl = String.fromEnvironment(
     'AVSB_API_URL',
-    defaultValue: 'https://av-smart-billing.vercel.app',
+    defaultValue: 'https://avsmartbilling.in',
   );
 
   /// 12 hours throttling for background automated update checks.

@@ -55,7 +55,7 @@ class LicenseService {
 
   static const _apiUrl = String.fromEnvironment(
     'AVSB_API_URL',
-    defaultValue: 'https://av-smart-billing.vercel.app',
+    defaultValue: 'https://avsmartbilling.in',
   );
   static const _sessionKey = 'avsb_license_session_v1';
   static const _backupKeyStorageKey = 'avsb_backup_key_seed_v1';

@@ -1015,6 +1015,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             child: Column(
               children: [
                 _buildInfoRow('Licensed To', session.customerName),
+                const SizedBox(height: 8),
                 _buildInfoRow('Plan', session.planName ?? ""),
 
                 if (!session.isFreePlan) ...[
@@ -1449,7 +1450,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             const SizedBox(height: 14),
             FilledButton.icon(
               onPressed: () => launchUrl(
-                Uri.parse('https://av-smart-billing.vercel.app/subscribe'),
+                Uri.parse('https://avsmartbilling.in/subscribe'),
                 mode: LaunchMode.externalApplication,
               ),
               icon: const Icon(Icons.upgrade_rounded, size: 18),

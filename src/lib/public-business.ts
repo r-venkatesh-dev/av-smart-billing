@@ -4,7 +4,7 @@ export const publicBusiness = {
   supportEmail: process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() || "r.venkatesh.dev@gmail.com",
   supportPhone: process.env.NEXT_PUBLIC_SUPPORT_PHONE?.trim() || "",
   address: process.env.NEXT_PUBLIC_BUSINESS_ADDRESS?.trim() || "",
-  website: "https://av-smart-billing.vercel.app",
+  website: "https://avsmartbilling.in",
   policyEffectiveDate: "23 August 2026",
 };
 

@@ -73,7 +73,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 onPressed: () async {
                   Navigator.pop(dialogContext);
                   await launchUrl(
-                    Uri.parse('https://av-smart-billing.vercel.app/subscribe'),
+                    Uri.parse('https://avsmartbilling.in/subscribe'),
                     mode: LaunchMode.externalApplication,
                   );
                 },

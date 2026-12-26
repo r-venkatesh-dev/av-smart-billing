@@ -12,9 +12,31 @@ String _money(Object? paise) => 'Rs ${((paise as num?)?.toInt() ?? 0) / 100.0}'
 Future<Uint8List> buildInvoicePdf(InvoiceDetail detail) async {
   final invoice = detail.invoice;
   final business = detail.business;
+  final invoiceNumber = (invoice['invoice_number'] as String?) ?? 'Invoice';
+  final companyName = (business['company_name'] as String?) ?? 'Business';
+  final businessAddress = (business['address'] as String?) ?? '';
+  final businessPhone = (business['phone'] as String?) ?? '';
+  final businessGstin = (business['gstin'] as String?) ?? '';
+  final businessFooter = (business['invoice_footer'] as String?) ?? '';
+  final issuedAtRaw = (invoice['issued_at'] as String?) ?? '';
+  final issuedDateLabel = issuedAtRaw.length >= 10
+      ? issuedAtRaw.substring(0, 10)
+      : issuedAtRaw;
+  final customerName =
+      (invoice['customer_name'] as String?) ?? 'Walk-in Customer';
+  final customerPhone = (invoice['customer_phone'] as String?) ?? '';
+  final customerAddress = (invoice['customer_address'] as String?) ?? '';
+  final customerGstin = (invoice['customer_gstin'] as String?) ?? '';
+  final lineDiscount =
+      (invoice['line_discount_in_paise'] as num?)?.toInt() ?? 0;
+  final overallDiscount =
+      (invoice['overall_discount_in_paise'] as num?)?.toInt() ?? 0;
+  final paymentMethod = (invoice['payment_method'] as String?) ?? 'ONLINE';
+  final status = (invoice['status'] as String?) ?? 'PAID';
+
   final document = pw.Document(
-    title: invoice['invoice_number'] as String,
-    author: business['company_name'] as String,
+    title: invoiceNumber,
+    author: companyName,
   );
   document.addPage(
     pw.MultiPage(
@@ -30,18 +52,16 @@ Future<Uint8List> buildInvoicePdf(InvoiceDetail detail) async {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    business['company_name'] as String,
+                    companyName,
                     style: pw.TextStyle(
                       fontSize: 22,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
-                  if ((business['address'] as String).isNotEmpty)
-                    pw.Text(business['address'] as String),
-                  if ((business['phone'] as String).isNotEmpty)
-                    pw.Text(business['phone'] as String),
-                  if ((business['gstin'] as String).isNotEmpty)
-                    pw.Text('GSTIN: ${business['gstin']}'),
+                  if (businessAddress.isNotEmpty) pw.Text(businessAddress),
+                  if (businessPhone.isNotEmpty) pw.Text(businessPhone),
+                  if (businessGstin.isNotEmpty)
+                    pw.Text('GSTIN: $businessGstin'),
                 ],
               ),
             ),
@@ -58,10 +78,10 @@ Future<Uint8List> buildInvoicePdf(InvoiceDetail detail) async {
                 ),
                 pw.SizedBox(height: 6),
                 pw.Text(
-                  invoice['invoice_number'] as String,
+                  invoiceNumber,
                   style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
                 ),
-                pw.Text((invoice['issued_at'] as String).substring(0, 10)),
+                if (issuedDateLabel.isNotEmpty) pw.Text(issuedDateLabel),
               ],
             ),
           ],
@@ -72,15 +92,12 @@ Future<Uint8List> buildInvoicePdf(InvoiceDetail detail) async {
           style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700),
         ),
         pw.Text(
-          invoice['customer_name'] as String,
+          customerName,
           style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold),
         ),
-        if ((invoice['customer_phone'] as String).isNotEmpty)
-          pw.Text(invoice['customer_phone'] as String),
-        if (((invoice['customer_address'] as String?) ?? '').isNotEmpty)
-          pw.Text(invoice['customer_address'] as String),
-        if ((invoice['customer_gstin'] as String?)?.isNotEmpty == true)
-          pw.Text('GSTIN: ${invoice['customer_gstin']}'),
+        if (customerPhone.isNotEmpty) pw.Text(customerPhone),
+        if (customerAddress.isNotEmpty) pw.Text(customerAddress),
+        if (customerGstin.isNotEmpty) pw.Text('GSTIN: $customerGstin'),
         pw.SizedBox(height: 20),
         pw.TableHelper.fromTextArray(
           headers: const ['Item', 'Qty', 'Rate', 'Discount', 'GST', 'Amount'],
@@ -123,15 +140,15 @@ Future<Uint8List> buildInvoicePdf(InvoiceDetail detail) async {
             child: pw.Column(
               children: [
                 _totalRow('Subtotal', _money(invoice['subtotal_in_paise'])),
-                if (((invoice['line_discount_in_paise'] as int?) ?? 0) > 0)
+                if (lineDiscount > 0)
                   _totalRow(
                     'Product discounts',
-                    '- ${_money(invoice['line_discount_in_paise'])}',
+                    '- ${_money(lineDiscount)}',
                   ),
-                if (((invoice['overall_discount_in_paise'] as int?) ?? 0) > 0)
+                if (overallDiscount > 0)
                   _totalRow(
                     'Overall discount (${_quantity(invoice['overall_discount_percent'])}%)',
-                    '- ${_money(invoice['overall_discount_in_paise'])}',
+                    '- ${_money(overallDiscount)}',
                   ),
                 _totalRow('GST', _money(invoice['tax_in_paise'])),
                 pw.Divider(),
@@ -140,8 +157,8 @@ Future<Uint8List> buildInvoicePdf(InvoiceDetail detail) async {
                   _money(invoice['total_in_paise']),
                   bold: true,
                 ),
-                _totalRow('Payment', invoice['payment_method'] as String),
-                _totalRow('Status', invoice['status'] as String),
+                _totalRow('Payment', paymentMethod),
+                _totalRow('Status', status),
               ],
             ),
           ),
@@ -150,9 +167,9 @@ Future<Uint8List> buildInvoicePdf(InvoiceDetail detail) async {
         pw.Divider(),
         pw.Center(
           child: pw.Text(
-            (business['invoice_footer'] as String).isEmpty
+            businessFooter.isEmpty
                 ? 'Thank you for your business.'
-                : business['invoice_footer'] as String,
+                : businessFooter,
             style: const pw.TextStyle(fontSize: 10),
           ),
         ),
@@ -180,15 +197,19 @@ pw.Widget _totalRow(String label, String value, {bool bold = false}) =>
     );
 
 Future<void> shareInvoice(InvoiceDetail detail) async {
+  final invoiceNumber =
+      (detail.invoice['invoice_number'] as String?) ?? 'Invoice';
   await Printing.sharePdf(
     bytes: await buildInvoicePdf(detail),
-    filename: '${detail.invoice['invoice_number']}.pdf',
+    filename: '$invoiceNumber.pdf',
   );
 }
 
 Future<void> printInvoice(InvoiceDetail detail) async {
+  final invoiceNumber =
+      (detail.invoice['invoice_number'] as String?) ?? 'Invoice';
   await Printing.layoutPdf(
-    name: detail.invoice['invoice_number'] as String,
+    name: invoiceNumber,
     onLayout: (_) => buildInvoicePdf(detail),
   );
 }

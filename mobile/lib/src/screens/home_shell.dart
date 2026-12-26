@@ -37,11 +37,13 @@ class _HomeShellState extends State<HomeShell> {
   int index = 0;
   bool switchingMode = false;
   bool _showingPaidExpiredDialog = false;
+  AppVersionInfo? _versionInfo;
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
+    unawaited(_loadVersionInfo());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (widget.controller.paidPlanExpired) {
         unawaited(_showPaidPlanExpiredModal());
@@ -97,7 +99,7 @@ class _HomeShellState extends State<HomeShell> {
               onPressed: () async {
                 Navigator.of(dialogContext).pop();
                 await launchUrl(
-                  Uri.parse('https://av-smart-billing.vercel.app/subscribe'),
+                  Uri.parse('https://avsmartbilling.in/subscribe'),
                   mode: LaunchMode.externalApplication,
                 );
                 await widget.controller.changeActivationKey();
@@ -109,6 +111,13 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
     _showingPaidExpiredDialog = false;
+  }
+
+  Future<void> _loadVersionInfo() async {
+    final info = await AppUpdateService().getCurrentVersionInfo();
+    if (mounted) {
+      setState(() => _versionInfo = info);
+    }
   }
 
   Future<void> _checkAutoUpdate() async {
@@ -450,6 +459,9 @@ class _HomeShellState extends State<HomeShell> {
     },
     onModeChanged: _changeMode,
     switchingMode: switchingMode,
+    versionLabel: _versionInfo != null
+        ? 'Version ${_versionInfo!.versionName} (${_versionInfo!.buildNumber})'
+        : 'Version 1.0.0',
   );
 
   @override
@@ -842,6 +854,7 @@ class _AppDrawer extends StatelessWidget {
     required this.onAbout,
     required this.onModeChanged,
     required this.switchingMode,
+    required this.versionLabel,
   });
 
   final AppController controller;
@@ -856,6 +869,7 @@ class _AppDrawer extends StatelessWidget {
   final VoidCallback onAbout;
   final ValueChanged<BillingMode> onModeChanged;
   final bool switchingMode;
+  final String versionLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1191,26 +1205,26 @@ class _AppDrawer extends StatelessWidget {
                 color: Color(0xfff0faf7),
                 border: Border(top: BorderSide(color: Color(0xffd8ebe7))),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  CircleAvatar(
+                  const CircleAvatar(
                     radius: 18,
                     backgroundColor: Color(0xffdcefeb),
                     foregroundColor: Color(0xff057c73),
                     child: Icon(Icons.person_outline),
                   ),
-                  SizedBox(width: 10),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Version 1.0.0',
-                      style: TextStyle(
+                      versionLabel,
+                      style: const TextStyle(
                         color: Color(0xff34413e),
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
-                  Icon(Icons.chevron_right_rounded),
+                  const Icon(Icons.chevron_right_rounded),
                 ],
               ),
             ),
