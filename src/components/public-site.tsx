@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { LockKeyhole } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
+import { PublicNav } from "@/components/public-nav";
 import { publicBusiness } from "@/lib/public-business";
 
 const primaryLinks = [
@@ -37,20 +38,7 @@ export function PublicHeader() {
             </small>
           </span>
         </Link>
-        <nav
-          aria-label="Public navigation"
-          className="order-3 mt-2.5 flex w-full items-center gap-6 overflow-x-auto border-t border-[#edf0ef] pt-2 text-xs font-semibold text-[#475467] sm:order-none sm:ml-8 sm:mt-0 sm:w-auto sm:border-0 sm:pt-0"
-        >
-          {primaryLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="focus-ring shrink-0 py-1 transition-colors hover:text-[#057c73]"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </nav>
+        <PublicNav links={primaryLinks} />
         <div className="ml-auto flex shrink-0 items-center gap-2.5">
           <Link
             href="/login"

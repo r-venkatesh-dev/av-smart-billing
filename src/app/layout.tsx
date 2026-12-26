@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Script from "next/script";
 import { GlobalInputRules } from "@/components/form-inputs";
+import { NavigationFeedback } from "@/components/navigation-feedback";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -30,6 +32,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           />
         </noscript>
         <GlobalInputRules />
+        <Suspense fallback={null}>
+          <NavigationFeedback />
+        </Suspense>
         {children}
         <Script id="google-tag-manager" strategy="afterInteractive">
           {`

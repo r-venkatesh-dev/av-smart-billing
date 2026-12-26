@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, Lock, Store, WifiOff } from "lucide-react";
+import { announceNavigation } from "@/components/navigation-feedback";
 
 function normalizeMobileInput(raw: string): string {
   const digits = raw.replace(/\D/g, "");
@@ -88,6 +89,7 @@ export function GoogleRegisterForm({ token, email, defaultName = "", mode }: Goo
         return;
       }
 
+      announceNavigation("Setting up your Billing Desk…");
       router.replace(data.redirectTo ?? "/billing/dashboard");
       router.refresh();
     } catch {

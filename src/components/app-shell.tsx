@@ -7,7 +7,6 @@ import { Boxes, Building2, Calculator, CircleDollarSign, FileBarChart, FileText,
 import { BrandLogo } from "@/components/brand-logo";
 import { logout, logoutClient } from "@/app/login/actions";
 import { GlobalSearch } from "@/components/global-search";
-import { NavigationFeedback } from "@/components/navigation-feedback";
 import { SessionStatus } from "@/components/session-status";
 import { AdminBusyProvider } from "@/components/admin-busy-overlay";
 
@@ -47,7 +46,6 @@ export function AppShell({ mode, children, user, allowReportsExports = true, isF
   return (
     <AdminBusyProvider>
       <div className="min-h-screen bg-[#f6f7fb]">
-      <NavigationFeedback />
       {open ? <button aria-label="Close menu" className="fixed inset-0 z-30 bg-[#11152b]/50 backdrop-blur-[1px] lg:hidden" onClick={() => setOpen(false)} /> : null}
       <aside className={`app-shell-chrome fixed inset-y-0 left-0 z-40 flex w-[264px] flex-col bg-[#171b36] text-white transition-transform duration-200 lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex h-[76px] items-center justify-between border-b border-white/10 px-5">

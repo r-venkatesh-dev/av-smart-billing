@@ -12,6 +12,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { GoogleRegisterForm } from "@/components/google-register-form";
+import { announceNavigation } from "@/components/navigation-feedback";
 
 interface ClientLoginFormProps {
   nextPath?: string;
@@ -82,6 +83,7 @@ export function ClientLoginForm({
       });
       clearTimeout(timeout);
       const target = `/api/auth/google/connect?next=${encodeURIComponent(nextPath)}`;
+      announceNavigation("Redirecting to Google Sign-In…");
       window.location.assign(target);
     } catch {
       setOfflineModalOpen(true);
@@ -121,6 +123,7 @@ export function ClientLoginForm({
         setKeyBusy(false);
         return;
       }
+      announceNavigation("Opening your Billing Desk…");
       router.replace(nextPath);
       router.refresh();
     } catch {
