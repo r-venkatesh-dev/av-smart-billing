@@ -86,7 +86,7 @@ export default async function SubscribePage({ searchParams }: PageProps<"/subscr
   const initialPlanId = typeof requestedPlan === "string" && plans.some((plan) => plan.id === requestedPlan && plan.purchasable) ? requestedPlan : undefined;
   return (
     <PublicSite>
-      <section className="mx-auto max-w-7xl px-4 py-6 sm:px-5 sm:py-8">
+      <section className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         <div className="mb-5 max-w-3xl">
           <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#057c73]">
             Upgrade or renew plan

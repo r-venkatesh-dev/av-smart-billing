@@ -25,9 +25,9 @@ export default async function PublicPlansPage() {
       <PublicPageIntro
         eyebrow="Plans and pricing"
         title="Choose the plan that fits your shop."
-        description="Every public plan includes secure activation and the device/offline limits shown below. Free plans activate directly; paid plans continue through Razorpay checkout."
+        description="Sign in with Google to start on Free Starter with lifetime offline billing, or upgrade to a paid plan for Online Mode, Cloud Backup, and automatic Swiggy & Zomato order sync into Invoices and Reports."
       />
-      <section className="mx-auto max-w-6xl px-4 py-7 sm:px-5 sm:py-8">
+      <section className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         {error ? (
           <p className="border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">Plans are temporarily unavailable. Please try again later.</p>
         ) : plans.length ? (
@@ -90,6 +90,7 @@ export default async function PublicPlansPage() {
                     <li className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-[#057c73]" />{plan.validation_window_days}-day offline validation window</li>
                     <li className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-[#057c73]" />Secure signed activation</li>
                     <li className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-[#057c73]" />{plan.allow_online_billing ? "Offline + Online billing included" : "Offline billing only"}</li>
+                    <li className="flex gap-2">{plan.allow_online_billing ? <Check size={15} className="mt-0.5 shrink-0 text-[#057c73]" /> : <X size={15} className="mt-0.5 shrink-0 text-rose-500" />}{plan.allow_online_billing ? "Swiggy & Zomato Gmail sync (Invoices & Reports)" : "Swiggy & Zomato sync not included"}</li>
                     <li className="flex gap-2">{plan.allow_cloud_backup ? <Check size={15} className="mt-0.5 shrink-0 text-[#057c73]" /> : <X size={15} className="mt-0.5 shrink-0 text-rose-500" />}{plan.allow_cloud_backup ? "Cloud backup included" : "Cloud backup not included"}</li>
                     <li className="flex gap-2">{plan.allow_reports_exports ? <Check size={15} className="mt-0.5 shrink-0 text-[#057c73]" /> : <X size={15} className="mt-0.5 shrink-0 text-rose-500" />}{plan.allow_reports_exports ? "Reports & exports included" : "Reports & exports not included"}</li>
                     {features.map((feature: string) => <li key={feature} className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-[#057c73]" />{feature}</li>)}

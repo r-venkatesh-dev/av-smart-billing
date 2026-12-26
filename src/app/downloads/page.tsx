@@ -6,11 +6,15 @@ import { publicDownloads } from "@/lib/public-downloads";
 
 export const metadata = { title: "Download AV Smartbilling" };
 
-const benefits = ["Invoices and payment tracking", "Customers and inventory", "Business reports and exports"];
+const benefits = [
+  "Invoices, thermal receipts & payment tracking",
+  "Swiggy & Zomato auto-synced invoices and reports",
+  "Customers, stock alerts & spreadsheet exports",
+];
 const steps = [
   { icon: FileDown, number: "01", title: "Download", description: "Choose the installer that matches your computer." },
   { icon: PackageCheck, number: "02", title: "Install", description: "Open the file and follow the installation prompts." },
-  { icon: LockKeyhole, number: "03", title: "Activate", description: "Launch the app and enter your AV Smartbilling license key." },
+  { icon: LockKeyhole, number: "03", title: "Sign in", description: "Launch the app and sign in with Google (or enter your license key) to activate." },
 ];
 
 function InstallerCard({ icon, platform, title, description, href, filename, primary = false }: { icon: React.ReactNode; platform: string; title: string; description: string; href: string; filename: string; primary?: boolean }) {
@@ -26,14 +30,14 @@ function InstallerCard({ icon, platform, title, description, href, filename, pri
 export default function DownloadsPage() {
   return <PublicSite>
     <section className="border-b border-[#dfe3e1] bg-white">
-      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-5 sm:py-16 lg:grid-cols-[1.15fr_.85fr] lg:items-center">
+      <div className="mx-auto grid max-w-[1400px] gap-10 px-4 py-10 sm:px-6 sm:py-12 lg:grid-cols-[1.15fr_.85fr] lg:items-center lg:px-8">
         <div><div className="inline-flex items-center gap-2 border border-[#bddbd7] bg-[#e6f2f0] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[.12em] text-[#057c73]"><ShieldCheck size={14} />Desktop version {publicDownloads.desktopVersion}</div><h1 className="mt-5 max-w-3xl text-4xl leading-[1.08] tracking-[-.04em] sm:text-5xl">Download AV Smartbilling for your computer.</h1><p className="mt-4 max-w-2xl text-base leading-7 text-[#6d716f]">A focused desktop workspace for faster billing, cleaner records, and dependable day-to-day business management.</p><a href="#installers" className="focus-ring mt-7 inline-flex min-h-12 items-center gap-2 bg-[#057c73] px-6 text-[10px] font-bold uppercase tracking-[.1em] text-white">Choose installer <ArrowRight size={16} /></a></div>
         <aside className="border border-[#dfe3e1] bg-[#f7f8f7] p-6 sm:p-8"><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#8a908d]">Included in the desktop app</p><ul className="mt-5 space-y-4">{benefits.map((benefit) => <li key={benefit} className="flex items-center gap-3 text-sm font-semibold"><span className="grid size-7 place-items-center bg-white text-[#057c73]"><Check size={15} /></span>{benefit}</li>)}</ul><div className="mt-6 border-t border-[#dfe3e1] pt-5 text-xs leading-5 text-[#6d716f]">Available for 64-bit Windows PCs and both Apple silicon and Intel-based Mac computers.</div></aside>
       </div>
     </section>
 
     <section id="installers" className="scroll-mt-4">
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-5 sm:py-16">
+      <div className="mx-auto max-w-[1400px] px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
         <div className="max-w-2xl"><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#057c73]">Desktop installers</p><h2 className="mt-2 text-3xl tracking-[-.03em]">Select your operating system.</h2><p className="mt-2 text-sm leading-6 text-[#6d716f]">Not sure which Mac you have? Open the Apple menu and choose “About This Mac” to see whether the processor is Apple or Intel.</p></div>
         <div className="mt-8 grid gap-5 md:grid-cols-3"><InstallerCard primary icon={<WindowsIcon className="size-6" />} platform="Windows · 64-bit" title="Windows PC" description="For most Windows desktop and laptop computers." href={publicDownloads.windowsUrl} filename="Download .exe" /><InstallerCard icon={<Apple size={25} />} platform="macOS · ARM64" title="Apple silicon" description="For Mac computers with an M1, M2, M3, M4 or newer Apple chip." href={publicDownloads.macArm64Url} filename="Download .dmg" /><InstallerCard icon={<Apple size={25} />} platform="macOS · x64" title="Intel Mac" description="For older Mac computers powered by an Intel processor." href={publicDownloads.macX64Url} filename="Download .dmg" /></div>
 

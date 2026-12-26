@@ -6,13 +6,13 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL("https://av-smart-billing.vercel.app"),
   title: { default: "AV Smartbilling", template: "%s | AV Smartbilling" },
-  description: "Configurable, offline-first billing and license management.",
+  description: "POS billing, thermal invoices, inventory, channel reports, and automatic Swiggy & Zomato order sync for shops.",
   verification: {
     google: "D_GZrD7im37Tge6Qd1DIiKFJYXRjDYQmrHXOj9giQ4o",
   },
   openGraph: {
     title: "AV Smartbilling",
-    description: "Configurable, offline-first billing and license management.",
+    description: "POS billing, thermal invoices, channel reports, and automatic Swiggy & Zomato order sync for shops.",
     images: [{ url: "/app-logo.png", width: 1254, height: 1254, alt: "AV Smartbilling" }],
   },
 };
