@@ -15,7 +15,7 @@ export default async function SubscribePage({ searchParams }: PageProps<"/subscr
       .from("plans")
       .select("*")
       .eq("is_publicly_visible", true)
-      .neq("status", "ARCHIVED")
+      .in("status", ["ACTIVE", "INACTIVE"])
       .order("price_in_paise"),
     getBillingAccess(),
   ]);

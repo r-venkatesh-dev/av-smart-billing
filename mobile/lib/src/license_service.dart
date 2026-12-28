@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -61,6 +62,62 @@ class LicenseService {
   static const _backupKeyStorageKey = 'avsb_backup_key_seed_v1';
   final http.Client _client;
   final FlutterSecureStorage _storage;
+  String? _cachedFingerprint;
+
+  Future<String?> _safeRead(String key) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await _storage.read(key: key);
+      } on PlatformException {
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+          continue;
+        }
+        try {
+          await _storage.delete(key: key);
+        } catch (_) {}
+        return null;
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _safeWrite(String key, String value) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await _storage.write(key: key, value: value);
+        return;
+      } on PlatformException {
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+          try {
+            await _storage.delete(key: key);
+          } catch (_) {}
+          continue;
+        }
+      } catch (_) {
+        return;
+      }
+    }
+  }
+
+  Future<void> _safeDelete(String key) async {
+    try {
+      await _storage.delete(key: key);
+    } catch (_) {}
+  }
+
+  Map<String, dynamic> _decodeJsonObject(String raw, String fallbackError) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+    } catch (_) {}
+    throw Exception(fallbackError);
+  }
 
   Future<LicenseSession?> readSession() =>
       readStoredSession(allowExpiredPaid: false);
@@ -70,7 +127,7 @@ class LicenseService {
   Future<LicenseSession?> readStoredSession({
     bool allowExpiredPaid = false,
   }) async {
-    final raw = await _storage.read(key: _sessionKey);
+    final raw = await _safeRead(_sessionKey);
     if (raw == null || raw.isEmpty) return null;
     try {
       final session = LicenseSession.fromJson(
@@ -92,18 +149,18 @@ class LicenseService {
   }
 
   Future<void> clearSession() async {
-    await _storage.delete(key: _sessionKey);
+    await _safeDelete(_sessionKey);
   }
 
-  Future<String?> readBackupKeySeed() => _storage.read(key: _backupKeyStorageKey);
+  Future<String?> readBackupKeySeed() => _safeRead(_backupKeyStorageKey);
 
   Future<LicenseSession> activate(String licenseKey) async {
     final clean = licenseKey.trim().toUpperCase();
     final fingerprint = await _fingerprint();
     final deviceName = await _deviceName();
-    await _storage.write(
-      key: _backupKeyStorageKey,
-      value: clean.replaceAll('-', ''),
+    await _safeWrite(
+      _backupKeyStorageKey,
+      clean.replaceAll('-', ''),
     );
     final payload = await _post('/api/license/activate', {
       'licenseKey': clean,
@@ -117,9 +174,8 @@ class LicenseService {
   Future<GoogleLoginSessionStart> startGoogleLoginSession() async {
     final fingerprint = await _fingerprint();
     final deviceName = await _deviceName();
-    final http.Response response;
-    try {
-      response = await _client
+    final response = await _sendWithRetry(
+      () => _client
           .post(
             Uri.parse('$_apiUrl/api/auth/google/session'),
             headers: {'Content-Type': 'application/json'},
@@ -129,16 +185,13 @@ class LicenseService {
               'deviceName': deviceName,
             }),
           )
-          .timeout(const Duration(seconds: 20));
-    } on SocketException {
-      throw const InternetRequiredException();
-    } on TimeoutException {
-      throw const InternetRequiredException();
-    } on http.ClientException {
-      throw const InternetRequiredException();
-    }
+          .timeout(const Duration(seconds: 20)),
+    );
 
-    final payload = jsonDecode(response.body) as Map<String, dynamic>;
+    final payload = _decodeJsonObject(
+      response.body,
+      'Could not reach sign-in server. Please try again.',
+    );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception(
         (payload['error'] as String?) ?? 'Could not start Google sign-in.',
@@ -159,24 +212,21 @@ class LicenseService {
   }
 
   Future<GoogleLoginPollResult> pollGoogleLoginSession(String sessionId) async {
-    final http.Response response;
-    try {
-      response = await _client
+    final response = await _sendWithRetry(
+      () => _client
           .get(
             Uri.parse(
               '$_apiUrl/api/auth/google/session?sessionId=${Uri.encodeQueryComponent(sessionId)}',
             ),
           )
-          .timeout(const Duration(seconds: 15));
-    } on SocketException {
-      throw const InternetRequiredException();
-    } on TimeoutException {
-      throw const InternetRequiredException();
-    } on http.ClientException {
-      throw const InternetRequiredException();
-    }
+          .timeout(const Duration(seconds: 15)),
+      retryOnce: false,
+    );
 
-    final payload = jsonDecode(response.body) as Map<String, dynamic>;
+    final payload = _decodeJsonObject(
+      response.body,
+      'Invalid response while checking sign-in status.',
+    );
     final status = (payload['status'] as String?) ?? 'PENDING';
     if (status == 'COMPLETED') {
       final session = await _saveResponse(payload);
@@ -213,46 +263,87 @@ class LicenseService {
   }
 
   Future<String> _fingerprint() async {
+    if (_cachedFingerprint != null && _cachedFingerprint!.length >= 32) {
+      return _cachedFingerprint!;
+    }
     const key = 'avsb_device_fingerprint_v1';
-    final existing = await _storage.read(key: key);
-    if (existing != null && existing.length >= 32) return existing;
-    final info = await DeviceInfoPlugin().androidInfo;
-    final seed =
-        '${info.manufacturer}|${info.model}|${info.device}|${info.id}|${DateTime.now().microsecondsSinceEpoch}';
+    final existing = await _safeRead(key);
+    if (existing != null && existing.length >= 32) {
+      _cachedFingerprint = existing;
+      return existing;
+    }
+    String seed;
+    try {
+      if (Platform.isAndroid) {
+        final info = await DeviceInfoPlugin().androidInfo;
+        seed =
+            '${info.manufacturer}|${info.model}|${info.device}|${info.id}|${DateTime.now().microsecondsSinceEpoch}';
+      } else {
+        seed = 'mobile|${DateTime.now().microsecondsSinceEpoch}';
+      }
+    } catch (_) {
+      seed = 'mobile|${DateTime.now().microsecondsSinceEpoch}';
+    }
     final hash = await Sha256().hash(utf8.encode(seed));
     final created = base64UrlEncode(hash.bytes);
-    await _storage.write(key: key, value: created);
+    _cachedFingerprint = created;
+    await _safeWrite(key, created);
     return created;
   }
 
   Future<String> _deviceName() async {
     if (!Platform.isAndroid) return 'Mobile Device';
-    final info = await DeviceInfoPlugin().androidInfo;
-    return '${info.manufacturer} ${info.model}'.trim();
+    try {
+      final info = await DeviceInfoPlugin().androidInfo;
+      final name = '${info.manufacturer} ${info.model}'.trim();
+      return name.isEmpty ? 'Android Device' : name;
+    } catch (_) {
+      return 'Android Device';
+    }
+  }
+
+  Future<http.Response> _sendWithRetry(
+    Future<http.Response> Function() request, {
+    bool retryOnce = true,
+  }) async {
+    final maxAttempts = retryOnce ? 2 : 1;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        return await request();
+      } on SocketException {
+        if (attempt == maxAttempts - 1) throw const InternetRequiredException();
+      } on TimeoutException {
+        if (attempt == maxAttempts - 1) throw const InternetRequiredException();
+      } on HandshakeException {
+        if (attempt == maxAttempts - 1) throw const InternetRequiredException();
+      } on TlsException {
+        if (attempt == maxAttempts - 1) throw const InternetRequiredException();
+      } on http.ClientException {
+        if (attempt == maxAttempts - 1) throw const InternetRequiredException();
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    throw const InternetRequiredException();
   }
 
   Future<Map<String, dynamic>> _post(
     String path,
     Map<String, dynamic> body,
   ) async {
-    final http.Response response;
-    try {
-      response = await _client
+    final response = await _sendWithRetry(
+      () => _client
           .post(
             Uri.parse('$_apiUrl$path'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 25));
-    } on SocketException {
-      throw const InternetRequiredException();
-    } on TimeoutException {
-      throw const InternetRequiredException();
-    } on http.ClientException {
-      throw const InternetRequiredException();
-    }
+          .timeout(const Duration(seconds: 25)),
+    );
 
-    final payload = jsonDecode(response.body) as Map<String, dynamic>;
+    final payload = _decodeJsonObject(
+      response.body,
+      'The activation server returned an invalid response. Please try again.',
+    );
     if (response.statusCode < 200 ||
         response.statusCode >= 300 ||
         (payload.containsKey('ok') && payload['ok'] != true)) {
@@ -273,7 +364,7 @@ class LicenseService {
     final signed = response['signed'] as Map<String, dynamic>;
     final seed = response['backupKeySeed'] as String?;
     if (seed != null && seed.isNotEmpty) {
-      await _storage.write(key: _backupKeyStorageKey, value: seed);
+      await _safeWrite(_backupKeyStorageKey, seed);
     }
     final session = LicenseSession(
       token: signed['token'] as String,
@@ -291,7 +382,7 @@ class LicenseService {
       maxProducts: (grant['maxProducts'] as num?)?.toInt(),
     );
     await _verify(session, ignoreExpiry: session.isFreePlan);
-    await _storage.write(key: _sessionKey, value: jsonEncode(session.toJson()));
+    await _safeWrite(_sessionKey, jsonEncode(session.toJson()));
     return session;
   }
 
