@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'low_stock_notification_service.dart';
@@ -131,11 +132,14 @@ class PushNotificationService {
         final fcmToken = await FirebaseMessaging.instance.getToken();
         if (fcmToken != null && fcmToken.trim().isNotEmpty) {
           _lastPushToken = fcmToken.trim();
+          debugPrint('[AVSB-FCM] Obtained FCM token (len=${_lastPushToken!.length})');
           await _uploadToken(licenseGrantToken, _lastPushToken!);
+        } else {
+          debugPrint('[AVSB-FCM] getToken() returned null/empty.');
         }
       }
-    } catch (_) {
-      // Missing Firebase config or offline state must never disrupt billing.
+    } catch (error) {
+      debugPrint('[AVSB-FCM] initializeAndSync failed: $error');
     }
   }
 
@@ -162,23 +166,32 @@ class PushNotificationService {
   }
 
   Future<void> _uploadToken(String grantToken, String fcmToken) async {
-    try {
-      await _client
-          .post(
-            Uri.parse('$_apiUrl/api/mobile/notifications/token'),
-            headers: {
-              'Authorization': 'Bearer $grantToken',
-              'Content-Type': 'application/json',
-              'User-Agent': 'AV-Smartbilling-Mobile',
-            },
-            body: jsonEncode({
-              'fcmToken': fcmToken,
-              'platform': 'ANDROID',
-            }),
-          )
-          .timeout(const Duration(seconds: 8));
-    } catch (_) {
-      // Retry on next app startup or token refresh.
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final response = await _client
+            .post(
+              Uri.parse('$_apiUrl/api/mobile/notifications/token'),
+              headers: {
+                'Authorization': 'Bearer $grantToken',
+                'Content-Type': 'application/json',
+                'User-Agent': 'AV-Smartbilling-Mobile',
+              },
+              body: jsonEncode({
+                'fcmToken': fcmToken,
+                'platform': 'ANDROID',
+              }),
+            )
+            .timeout(const Duration(seconds: 8));
+        debugPrint('[AVSB-FCM] Token sync response: ${response.statusCode}');
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          return;
+        }
+      } catch (error) {
+        debugPrint('[AVSB-FCM] Token sync attempt ${attempt + 1} failed: $error');
+      }
+      if (attempt == 0) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
     }
   }
 

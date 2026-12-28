@@ -37,6 +37,7 @@ export async function POST(request: Request) {
     .select("*")
     .eq("id", parsed.data.planId)
     .eq("status", "ACTIVE")
+    .eq("is_publicly_visible", true)
     .maybeSingle();
   if (planError) {
     console.error("Subscription plan lookup failed", planError);

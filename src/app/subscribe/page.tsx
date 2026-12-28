@@ -14,7 +14,8 @@ export default async function SubscribePage({ searchParams }: PageProps<"/subscr
     supabase
       .from("plans")
       .select("*")
-      .or("status.eq.ACTIVE,is_publicly_visible.eq.true")
+      .eq("is_publicly_visible", true)
+      .neq("status", "ARCHIVED")
       .order("price_in_paise"),
     getBillingAccess(),
   ]);
@@ -25,7 +26,8 @@ export default async function SubscribePage({ searchParams }: PageProps<"/subscr
         .filter(
           (plan) =>
             !(plan as Record<string, unknown>).is_free_plan &&
-            (plan.status === "ACTIVE" || (plan.status === "INACTIVE" && plan.is_publicly_visible)),
+            Boolean(plan.is_publicly_visible) &&
+            (plan.status === "ACTIVE" || plan.status === "INACTIVE"),
         )
         .map((plan) => ({
         id: plan.id,

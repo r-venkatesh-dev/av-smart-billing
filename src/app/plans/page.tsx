@@ -16,9 +16,16 @@ export default async function PublicPlansPage() {
   const { data, error } = await supabase
     .from("plans")
     .select("*")
-    .or("status.eq.ACTIVE,is_publicly_visible.eq.true")
+    .eq("is_publicly_visible", true)
+    .neq("status", "ARCHIVED")
     .order("price_in_paise");
-  const plans = error ? [] : (data ?? []).filter((plan) => plan.status === "ACTIVE" || (plan.status === "INACTIVE" && plan.is_publicly_visible));
+  const plans = error
+    ? []
+    : (data ?? []).filter(
+        (plan) =>
+          Boolean(plan.is_publicly_visible) &&
+          (plan.status === "ACTIVE" || plan.status === "INACTIVE"),
+      );
 
   return (
     <PublicSite>

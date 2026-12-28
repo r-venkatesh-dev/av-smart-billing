@@ -678,6 +678,12 @@ class AppController extends ChangeNotifier {
       }
       session = updated;
       _scheduleLicenseExpiry();
+      unawaited(
+        pushNotifications.initializeAndSync(
+          licenseGrantToken: updated.token,
+          onForegroundAlert: addPushAlert,
+        ),
+      );
       if (billingMode == BillingMode.online &&
           session?.allowOnlineBilling != true) {
         billingMode = BillingMode.offline;

@@ -59,7 +59,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _refresh() async {
     await widget.controller.syncGmailInBackground(force: true);
     final next = _load();
-    if (mounted) setState(() => data = next);
+    if (mounted) {
+      setState(() {
+        data = next;
+      });
+    }
     await next;
   }
 
